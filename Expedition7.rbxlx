@@ -1,0 +1,5165 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Modules</string>
+      </Properties>
+      <Item class="Folder" referent="3">
+        <Properties>
+          <string name="Name">Config</string>
+        </Properties>
+        <Item class="ModuleScript" referent="4">
+          <Properties>
+            <string name="Name">Director</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type DirectorConfig = {
+	noiseBudget: number,
+	thresholds: {
+		calmingNoise: number,
+		pressureNoise: number,
+		huntNoise: number,
+		cooldown: number,
+	},
+	decayPerSecond: number,
+	huntDuration: { number, number },
+	adaptation: {
+		failuresForAssist: number,
+		noiseBudgetPenalty: number,
+		extraLootChance: number,
+	},
+	spawn: {
+		maxSimultaneous: number,
+		minDelay: number,
+		maxDelay: number,
+		weightListener: number,
+		weightPhotophobe: number,
+		weightThermophage: number,
+	},
+}
+
+local Director: DirectorConfig = {
+	noiseBudget = 100,
+	thresholds = {
+		calmingNoise = 20,
+		pressureNoise = 55,
+		huntNoise = 80,
+		cooldown = 25,
+	},
+	decayPerSecond = 6,
+	huntDuration = { 35, 55 },
+	adaptation = {
+		failuresForAssist = 2,
+		noiseBudgetPenalty = 12,
+		extraLootChance = 0.2,
+	},
+	spawn = {
+		maxSimultaneous = 6,
+		minDelay = 20,
+		maxDelay = 50,
+		weightListener = 0.5,
+		weightPhotophobe = 0.3,
+		weightThermophage = 0.2,
+	},
+}
+
+return table.freeze(Director)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="5">
+          <Properties>
+            <string name="Name">Economy</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type CurrencyConfig = {
+	name: string,
+	displayName: string,
+	icon: string,
+}
+
+export type Price = {
+	currency: string,
+	amount: number,
+}
+
+export type StoreEntry = {
+	id: string,
+	category: string,
+	name: string,
+	description: string,
+	price: Price,
+	limitPerWeek: number?,
+}
+
+local Currencies: { [string]: CurrencyConfig } = {
+	Soft = { name = "Soft", displayName = "Жетоны", icon = "rbxassetid://1234567" },
+	Hard = { name = "Hard", displayName = "Синяя стужа", icon = "rbxassetid://1234568" },
+}
+
+local Store: { [string]: StoreEntry } = {
+	coat_arctic = {
+		id = "coat_arctic",
+		category = "Cosmetic",
+		name = "Парка «Ледяной лист»",
+		description = "Тёплая парка с отражателями.",
+		price = { currency = "Soft", amount = 1200 },
+	},
+	mask_echo = {
+		id = "mask_echo",
+		category = "Cosmetic",
+		name = "Маска «Эхо»",
+		description = "Тактическая маска с подсветкой.",
+		price = { currency = "Hard", amount = 400 },
+	},
+	flare_beam = {
+		id = "flare_beam",
+		category = "Utility",
+		name = "Луч пинга «Север»",
+		description = "Скин для пингов, заметный даже в пурге.",
+		price = { currency = "Soft", amount = 800 },
+	},
+	season_pass = {
+		id = "season_pass",
+		category = "Pass",
+		name = "Сезонный пропуск «Экспедиция»",
+		description = "12 недель задач и эксклюзивные косметики.",
+		price = { currency = "Hard", amount = 1200 },
+		limitPerWeek = 1,
+	},
+	revive_token = {
+		id = "revive_token",
+		category = "Utility",
+		name = "Дополнительный revive",
+		description = "Однократный revive (1 бесплатный + 1 платный).",
+		price = { currency = "Hard", amount = 250 },
+		limitPerWeek = 1,
+	},
+}
+
+local LootTables = {
+	Common = {
+		{ item = "FuelCan", weight = 40 },
+		{ item = "Fuse", weight = 30 },
+		{ item = "ThermoPack", weight = 20 },
+		{ item = "Flare", weight = 10 },
+	},
+	Rare = {
+		{ item = "Beacon", weight = 35 },
+		{ item = "GuideWire", weight = 25 },
+		{ item = "SensorPing", weight = 20 },
+		{ item = "HeatCore", weight = 20 },
+	},
+	Event = {
+		{ item = "Decoy", weight = 30 },
+		{ item = "Flare", weight = 30 },
+		{ item = "HeatCore", weight = 40 },
+	},
+}
+
+return table.freeze({
+	Currencies = table.freeze(Currencies),
+	Store = table.freeze(Store),
+	LootTables = table.freeze(LootTables),
+})
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="6">
+          <Properties>
+            <string name="Name">Enemies</string>
+            <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("EnemiesConfig")
+
+export type EnemyArchetype = {
+	name: string,
+	speed: number,
+	hearRadius: number?,
+	visionRadius: number?,
+	lightSensitivity: number?,
+	heatAffinity: number?,
+	huntDuration: { number, number },
+	rageMultiplier: number?,
+	description: string,
+}
+
+local Enemies: { [string]: EnemyArchetype } = {
+	Listener = {
+		name = "Listener",
+		speed = 6,
+		hearRadius = 60,
+		visionRadius = 18,
+		lightSensitivity = 0.2,
+		heatAffinity = 0.1,
+		huntDuration = { 25, 40 },
+		rageMultiplier = 1.2,
+		description = "Слухач охотится на шум и реагирует на приманки.",
+	},
+	Photophobe = {
+		name = "Photophobe",
+		speed = 5,
+		hearRadius = 25,
+		visionRadius = 24,
+		lightSensitivity = 0.6,
+		heatAffinity = 0.0,
+		huntDuration = { 18, 32 },
+		rageMultiplier = 1.35,
+		description = "Светофоб боится яркого света, но в темноте впадает в ярость.",
+	},
+	Thermophage = {
+		name = "Thermophage",
+		speed = 5.5,
+		hearRadius = 20,
+		visionRadius = 16,
+		lightSensitivity = 0.1,
+		heatAffinity = 1.2,
+		huntDuration = { 30, 45 },
+		rageMultiplier = 1.15,
+		description = "Теплоед притягивается к источникам тепла и пытается их поглотить.",
+	},
+}
+
+local function validate(archetype: EnemyArchetype, key: string)
+	assert(archetype.speed > 0, ("%s speed must be > 0"):format(key))
+	assert(archetype.huntDuration and #archetype.huntDuration == 2, ("%s needs hunt duration range"):format(key))
+	assert(type(archetype.description) == "string", ("%s description required"):format(key))
+end
+
+for key, data in pairs(Enemies) do
+	local ok, err = pcall(validate, data, key)
+	if not ok then
+		log.error("Enemy validation failed", err)
+	end
+end
+
+return table.freeze(Enemies)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="7">
+          <Properties>
+            <string name="Name">Items</string>
+            <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("ItemsConfig")
+
+export type ItemSlot = "Hands" | "Tool" | "Utility"
+
+export type ItemConfig = {
+	name: string,
+	slot: ItemSlot,
+	noiseOnDrop: number,
+	weight: number,
+	useTime: number,
+	description: string,
+	heatBonus: number?,
+	duration: number?,
+	maxStack: number?,
+	unique: boolean?,
+}
+
+local Items: { [string]: ItemConfig } = {
+	FuelCan = {
+		name = "FuelCan",
+		slot = "Utility",
+		noiseOnDrop = 35,
+		weight = 2.0,
+		useTime = 1.8,
+		description = "Канистра топлива для генераторов и обогревателей.",
+		maxStack = 1,
+	},
+	Fuse = {
+		name = "Fuse",
+		slot = "Utility",
+		noiseOnDrop = 10,
+		weight = 0.4,
+		useTime = 1,
+		description = "Предохранитель для щитка в миссиях на восстановление питания.",
+		maxStack = 2,
+	},
+	Beacon = {
+		name = "Beacon",
+		slot = "Tool",
+		noiseOnDrop = 12,
+		weight = 0.8,
+		useTime = 1.2,
+		description = "Тактический маяк: освещает и подаёт тепловой сигнал.",
+		duration = 120,
+	},
+	Rope = {
+		name = "Rope",
+		slot = "Tool",
+		noiseOnDrop = 6,
+		weight = 0.6,
+		useTime = 0.4,
+		description = "Страховочный трос для группы. Помогает в пурге.",
+		duration = 45,
+		unique = true,
+	},
+	Decoy = {
+		name = "Decoy",
+		slot = "Utility",
+		noiseOnDrop = 28,
+		weight = 0.9,
+		useTime = 0.8,
+		description = "Шумовая приманка, пульсирует каждые 3 секунды.",
+		duration = 20,
+	},
+	ThermoPack = {
+		name = "ThermoPack",
+		slot = "Utility",
+		noiseOnDrop = 4,
+		weight = 0.3,
+		useTime = 0.5,
+		description = "Экстренный нагрев: восстанавливает +18 температуры.",
+		heatBonus = 18,
+	},
+	Flare = {
+		name = "Flare",
+		slot = "Tool",
+		noiseOnDrop = 14,
+		weight = 0.8,
+		useTime = 0.6,
+		description = "Фальшфайер: освещение и контроль Светофоба.",
+		duration = 60,
+	},
+	GuideWire = {
+		name = "GuideWire",
+		slot = "Tool",
+		noiseOnDrop = 5,
+		weight = 1.0,
+		useTime = 0.9,
+		description = "Маркер маршрута с подсветкой и верёвочной линией.",
+		duration = 150,
+		unique = true,
+	},
+	SensorPing = {
+		name = "SensorPing",
+		slot = "Utility",
+		noiseOnDrop = 5,
+		weight = 0.6,
+		useTime = 0.2,
+		description = "Сканер: кратковременная подсветка источников шума.",
+		duration = 10,
+	},
+	HeatCore = {
+		name = "HeatCore",
+		slot = "Tool",
+		noiseOnDrop = 18,
+		weight = 1.2,
+		useTime = 1.3,
+		description = "Переносной теплогенератор. Агрит Thermophage.",
+		duration = 45,
+	},
+}
+
+local function validate(config: ItemConfig, key: string)
+	assert(config.name ~= nil, ("Item %s missing name"):format(key))
+	assert(config.slot ~= nil, ("Item %s missing slot"):format(key))
+	assert(type(config.noiseOnDrop) == "number", ("Item %s needs numeric noiseOnDrop"):format(key))
+	assert(config.noiseOnDrop >= 0, ("Item %s noiseOnDrop must be >= 0"):format(key))
+	assert(type(config.weight) == "number" and config.weight >= 0, ("Item %s weight >= 0"):format(key))
+	assert(type(config.useTime) == "number" and config.useTime >= 0, ("Item %s useTime >= 0"):format(key))
+	assert(type(config.description) == "string", ("Item %s description required"):format(key))
+	if config.heatBonus then
+		assert(config.heatBonus >= 0, ("Item %s heatBonus must be >= 0"):format(key))
+	end
+end
+
+for key, value in pairs(Items) do
+	local ok, err = pcall(validate, value, key)
+	if not ok then
+		log.error("Validation failed", err)
+	end
+end
+
+return table.freeze(Items)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="8">
+          <Properties>
+            <string name="Name">Levels</string>
+            <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StormConfig = require(ReplicatedStorage.Modules.Config.Storm)
+local Director = require(ReplicatedStorage.Modules.Config.Director)
+
+export type MissionConfig = {
+	id: number,
+	title: string,
+	description: string,
+	goals: { string },
+	modules: { string },
+	mutators: { [string]: any },
+	enemyWeights: { [string]: number },
+	director: {
+		noiseBudget: number,
+		calming: number,
+		pressure: number,
+		hunt: number,
+	},
+	failSafe: { string },
+	checkpointsSec: { number },
+	checkpoints: { { time: number, description: string, position: Vector3 } },
+	lootTable: { [string]: number },
+	playableArea: {
+		shape: "cylinder",
+		center: Vector3,
+		radius: number,
+		height: number,
+	},
+	storm: StormConfig.StormConfig | StormConfig.PartialStormConfig,
+	startWeather: string,
+}
+
+local function cylinder(center: Vector3, radius: number, height: number)
+	return table.freeze({
+		shape = "cylinder",
+		center = center,
+		radius = radius,
+		height = height,
+	})
+end
+
+local function mergeStorm(defaultConfig: StormConfig.StormConfig, override: StormConfig.PartialStormConfig?)
+	if not override then
+		return defaultConfig
+	end
+	local merged = {}
+	for key, value in pairs(defaultConfig) do
+		merged[key] = value
+	end
+	for key, value in pairs(override) do
+		merged[key] = value
+	end
+	return merged
+end
+
+local defaultDirector = Director
+
+local Levels: { [number]: MissionConfig } = {}
+
+local function addMission(mission: MissionConfig)
+	Levels[mission.id] = table.freeze(mission)
+end
+
+addMission({
+	id = 0,
+	title = "Пробуждение",
+	description = "Первый выход. Заправьте генератор, установите маяки и вернитесь в безопасную зону.",
+	goals = { "Зажечь основной генератор", "Установить 2 маяка", "Вернуться в безопасную зону" },
+	modules = { "Generator_Basic", "BeaconPair_A", "SupplyCache_M" },
+	mutators = { weather = "Calm", wind = 0.25, visibility = 0.8 },
+	enemyWeights = { Listener = 0.5, Photophobe = 0.25, Thermophage = 0.25 },
+	director = {
+		noiseBudget = 80,
+		calming = 18,
+		pressure = 45,
+		hunt = 70,
+	},
+	failSafe = { "AutoSensorPing" },
+	checkpointsSec = { 120, 360 },
+	checkpoints = {
+		{ time = 120, description = "Генератор активирован", position = Vector3.new(12, 0, -24) },
+		{ time = 360, description = "Маяки развернуты", position = Vector3.new(-48, 0, 60) },
+	},
+	lootTable = {
+		FuelCan = 0.25,
+		Fuse = 0.25,
+		ThermoPack = 0.2,
+		Flare = 0.1,
+		Beacon = 0.2,
+	},
+	playableArea = cylinder(Vector3.new(), 120, 100),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[0]),
+	startWeather = "Calm",
+})
+
+addMission({
+	id = 1,
+	title = "Голоса в тумане",
+	description = "Разверните ретранслятор и удерживайте связь сквозь пургу.",
+	goals = { "Найти ретранслятор", "Перенастроить частоту", "Удержать сигнал 45 секунд" },
+	modules = { "RelayTower_L", "CableRun_S", "SignalHold_M" },
+	mutators = { weather = "Whiteout", wind = 0.6, visibility = 0.3 },
+	enemyWeights = { Listener = 0.6, Photophobe = 0.15, Thermophage = 0.25 },
+	director = {
+		noiseBudget = 85,
+		calming = 16,
+		pressure = 48,
+		hunt = 72,
+	},
+	failSafe = { "ExtraBeacon" },
+	checkpointsSec = { 210, 420 },
+	checkpoints = {
+		{ time = 210, description = "Ретранслятор найден", position = Vector3.new(-80, 0, -12) },
+	},
+	lootTable = { FuelCan = 0.2, Fuse = 0.2, Beacon = 0.2, Flare = 0.2, ThermoPack = 0.2 },
+	playableArea = cylinder(Vector3.new(), 140, 120),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[1]),
+	startWeather = "Whiteout",
+})
+
+addMission({
+	id = 2,
+	title = "Эхо генераторов",
+	description = "Синхронизируйте два дизеля и сбросьте ЭМ-помехи.",
+	goals = { "Заправить дизели", "Синхронизировать обороты", "Сбросить помехи" },
+	modules = { "FuelRun_L", "EngineSync_M", "BreakerReset_S" },
+	mutators = { weather = "EM_Storm", wind = 0.5, visibility = 0.6 },
+	enemyWeights = { Listener = 0.5, Photophobe = 0.2, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 90,
+		calming = 20,
+		pressure = 55,
+		hunt = 80,
+	},
+	failSafe = { "AutoFuseDrop" },
+	checkpointsSec = { 240, 420 },
+	checkpoints = {
+		{ time = 240, description = "Дизели на линии", position = Vector3.new(60, 0, -48) },
+	},
+	lootTable = { FuelCan = 0.3, Fuse = 0.25, Beacon = 0.15, ThermoPack = 0.2, Flare = 0.1 },
+	playableArea = cylinder(Vector3.new(), 150, 120),
+	storm = StormConfig.default,
+	startWeather = "EM_Storm",
+})
+
+addMission({
+	id = 3,
+	title = "Полярная шахта",
+	description = "Спуститесь в шахту и восстановите лифтовой узел.",
+	goals = { "Очистить шахту", "Перезапустить лифт", "Эвакуироваться наверх" },
+	modules = { "MineAccess_L", "LiftRepair_M", "EvacHold_S" },
+	mutators = { weather = "Whiteout", wind = 0.7, visibility = 0.4 },
+	enemyWeights = { Listener = 0.55, Photophobe = 0.2, Thermophage = 0.25 },
+	director = {
+		noiseBudget = 95,
+		calming = 22,
+		pressure = 58,
+		hunt = 82,
+	},
+	failSafe = { "ReserveHeatCore" },
+	checkpointsSec = { 210, 480 },
+	checkpoints = {
+		{ time = 210, description = "Шахта очищена", position = Vector3.new(-90, -8, 30) },
+	},
+	lootTable = { FuelCan = 0.22, Fuse = 0.2, ThermoPack = 0.25, Flare = 0.13, GuideWire = 0.2 },
+	playableArea = cylinder(Vector3.new(0, -4, 0), 150, 140),
+	storm = StormConfig.default,
+	startWeather = "Whiteout",
+})
+
+addMission({
+	id = 4,
+	title = "Связь",
+	description = "Включите распределитель, откалибруйте антенну и удержите мощность.",
+	goals = { "Включить распределитель", "Откалибровать антенну", "Удержать мощность 60 секунд" },
+	modules = { "Switchboard_M", "AntennaSync_L", "CableCrawl_S" },
+	mutators = { weather = "EM_Storm", wind = 0.6, visibility = 0.7 },
+	enemyWeights = { Listener = 0.7, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 80,
+		calming = 30,
+		pressure = 60,
+		hunt = 90,
+	},
+	failSafe = { "SpotlightPulse", "AutoHuntDrop" },
+	checkpointsSec = { 150, 420 },
+	checkpoints = {
+		{ time = 150, description = "Распределитель включён", position = Vector3.new(-60, 0, 45) },
+		{ time = 420, description = "Антенна синхронизирована", position = Vector3.new(88, 0, -36) },
+	},
+	lootTable = { battery = 0.35, fuse = 0.25, flare = 0.2, thermo = 0.2 },
+	playableArea = cylinder(Vector3.new(), 140, 120),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[4]),
+	startWeather = "EM_Storm",
+})
+
+addMission({
+	id = 5,
+	title = "Конвой снабжения",
+	description = "Сопроводите конвой к базе и защитите груз в пурге.",
+	goals = { "Подготовить конвой", "Защитить во время движения", "Доставить груз" },
+	modules = { "ConvoyEscort_L", "BridgeFix_M", "DepotUnload_S" },
+	mutators = { weather = "Whiteout", wind = 0.8, visibility = 0.25 },
+	enemyWeights = { Listener = 0.5, Photophobe = 0.35, Thermophage = 0.15 },
+	director = {
+		noiseBudget = 95,
+		calming = 28,
+		pressure = 62,
+		hunt = 90,
+	},
+	failSafe = { "AutoFlareDrop" },
+	checkpointsSec = { 240, 480 },
+	checkpoints = {
+		{ time = 240, description = "Конвой на марше", position = Vector3.new(150, 0, -90) },
+	},
+	lootTable = { FuelCan = 0.25, Beacon = 0.25, ThermoPack = 0.2, HeatCore = 0.15, Flare = 0.15 },
+	playableArea = cylinder(Vector3.new(), 180, 120),
+	storm = StormConfig.default,
+	startWeather = "Whiteout",
+})
+
+addMission({
+	id = 6,
+	title = "Ледяной архив",
+	description = "Извлеките данные из архивного блока и разморозьте двери.",
+	goals = { "Найти архив", "Растопить двери", "Скопировать журналы" },
+	modules = { "IceArchive_M", "HeatSpool_S", "DataCopy_S" },
+	mutators = { weather = "Calm", wind = 0.3, visibility = 0.8 },
+	enemyWeights = { Listener = 0.45, Photophobe = 0.3, Thermophage = 0.25 },
+	director = {
+		noiseBudget = 88,
+		calming = 24,
+		pressure = 60,
+		hunt = 86,
+	},
+	failSafe = { "ArchiveTempBoost" },
+	checkpointsSec = { 210, 390 },
+	checkpoints = {
+		{ time = 210, description = "Двери проломлены", position = Vector3.new(-120, 0, 80) },
+	},
+	lootTable = { ThermoPack = 0.3, Beacon = 0.2, GuideWire = 0.15, FuelCan = 0.2, SensorPing = 0.15 },
+	playableArea = cylinder(Vector3.new(), 160, 110),
+	storm = StormConfig.default,
+	startWeather = "Calm",
+})
+
+addMission({
+	id = 7,
+	title = "Резонанс",
+	description = "Нейтрализуйте резонансную бурю, активируя маяки по порядку.",
+	goals = { "Активировать маяк A", "Активировать маяк B", "Запустить синхронизатор" },
+	modules = { "BeaconSync_L", "CablePuzzle_S", "ResonanceCore_M" },
+	mutators = { weather = "EM_Storm", wind = 0.65, visibility = 0.55 },
+	enemyWeights = { Listener = 0.4, Photophobe = 0.3, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 92,
+		calming = 24,
+		pressure = 62,
+		hunt = 88,
+	},
+	failSafe = { "AutoGuideWire" },
+	checkpointsSec = { 200, 420 },
+	checkpoints = {
+		{ time = 200, description = "Маяк A активирован", position = Vector3.new(64, 0, -140) },
+	},
+	lootTable = { Beacon = 0.25, GuideWire = 0.2, ThermoPack = 0.2, Flare = 0.15, Decoy = 0.2 },
+	playableArea = cylinder(Vector3.new(), 170, 120),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[7]),
+	startWeather = "EM_Storm",
+})
+
+addMission({
+	id = 8,
+	title = "Лабиринт льдов",
+	description = "Пройдите ледовый каньон, отмечайте путь и спасайте отставших.",
+	goals = { "Отметить 4 контрольных точки", "Найти потерянную группу", "Вывести всех на базу" },
+	modules = { "CanyonTraverse_L", "WarmZoneDeploy_M", "RescueEscort_S" },
+	mutators = { weather = "Whiteout", wind = 0.75, visibility = 0.3 },
+	enemyWeights = { Listener = 0.45, Photophobe = 0.35, Thermophage = 0.2 },
+	director = {
+		noiseBudget = 100,
+		calming = 25,
+		pressure = 65,
+		hunt = 92,
+	},
+	failSafe = { "AutoPingLost" },
+	checkpointsSec = { 240, 520 },
+	checkpoints = {
+		{ time = 240, description = "Каньон пройден", position = Vector3.new(200, 0, 120) },
+	},
+	lootTable = { GuideWire = 0.25, ThermoPack = 0.25, Beacon = 0.2, Flare = 0.15, SensorPing = 0.15 },
+	playableArea = cylinder(Vector3.new(), 200, 130),
+	storm = StormConfig.default,
+	startWeather = "Whiteout",
+})
+
+addMission({
+	id = 9,
+	title = "Тепловой шторм",
+	description = "Защитите тепловой купол станции в пик бури.",
+	goals = { "Запустить купол", "Отразить три волны врагов", "Поддерживать мощность" },
+	modules = { "DomeStart_M", "DefenseWaves_L", "PowerBalance_S" },
+	mutators = { weather = "Whiteout", wind = 0.85, visibility = 0.25 },
+	enemyWeights = { Listener = 0.35, Photophobe = 0.35, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 110,
+		calming = 25,
+		pressure = 70,
+		hunt = 95,
+	},
+	failSafe = { "AutoHeatCoreDrop" },
+	checkpointsSec = { 240, 540 },
+	checkpoints = {
+		{ time = 240, description = "Волна 1 отражена", position = Vector3.new(-180, 0, 40) },
+	},
+	lootTable = { HeatCore = 0.25, ThermoPack = 0.25, Beacon = 0.2, Flare = 0.15, Decoy = 0.15 },
+	playableArea = cylinder(Vector3.new(), 210, 140),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[9]),
+	startWeather = "Whiteout",
+})
+
+addMission({
+	id = 10,
+	title = "Полярная гробница",
+	description = "Исследуйте заброшенную станцию и отключите заражённый реактор.",
+	goals = { "Проникнуть в гробницу", "Отключить реактор", "Эвакуироваться за 120 секунд" },
+	modules = { "TombAccess_L", "ReactorDisable_M", "TimedEscape_S" },
+	mutators = { weather = "EM_Storm", wind = 0.8, visibility = 0.4 },
+	enemyWeights = { Listener = 0.3, Photophobe = 0.4, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 112,
+		calming = 30,
+		pressure = 70,
+		hunt = 96,
+	},
+	failSafe = { "AutoSeizureSafe" },
+	checkpointsSec = { 300, 540 },
+	checkpoints = {
+		{ time = 300, description = "Реактор отключён", position = Vector3.new(220, -6, -80) },
+	},
+	lootTable = { HeatCore = 0.3, ThermoPack = 0.25, SensorPing = 0.2, Flare = 0.15, Decoy = 0.1 },
+	playableArea = cylinder(Vector3.new(0, -4, 0), 220, 150),
+	storm = StormConfig.default,
+	startWeather = "EM_Storm",
+})
+
+addMission({
+	id = 11,
+	title = "Последний рубеж",
+	description = "Финальная оборона станции. Переживите сверхбурю и эвакуируйтесь.",
+	goals = { "Активировать эвакуатор", "Пережить шторм", "Сесть в эвакуационный корабль" },
+	modules = { "EvacPrep_L", "UltraStormHold_L", "FinalEscape_M" },
+	mutators = { weather = "Whiteout", wind = 0.9, visibility = 0.2 },
+	enemyWeights = { Listener = 0.4, Photophobe = 0.3, Thermophage = 0.3 },
+	director = {
+		noiseBudget = 120,
+		calming = 32,
+		pressure = 75,
+		hunt = 100,
+	},
+	failSafe = { "AutoRevive", "StormIntensityClamp" },
+	checkpointsSec = { 240, 600 },
+	checkpoints = {
+		{ time = 240, description = "Эвакуатор заряжен", position = Vector3.new(260, 0, 0) },
+		{ time = 600, description = "Шторм спадает", position = Vector3.new(0, 0, 0) },
+	},
+	lootTable = { HeatCore = 0.35, ThermoPack = 0.25, Beacon = 0.15, Decoy = 0.15, Flare = 0.1 },
+	playableArea = cylinder(Vector3.new(), 240, 150),
+	storm = mergeStorm(StormConfig.default, StormConfig.missionOverrides[11]),
+	startWeather = "Whiteout",
+})
+
+return table.freeze(Levels)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="9">
+          <Properties>
+            <string name="Name">Localization</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type LocaleStrings = {
+	UI: { [string]: string },
+	Hints: { [string]: string },
+	Buttons: { [string]: string },
+	QuickChat: { [string]: string },
+	Warnings: { [string]: string },
+}
+
+export type LocalizationTable = {
+	[string]: LocaleStrings,
+}
+
+local Localization: LocalizationTable = {
+	["en-us"] = {
+		UI = {
+			BodyTemp = "Body Temperature",
+			Noise = "Noise",
+			Mission = "Mission",
+			StormWarning = "Whiteout! Return to the safe zone.",
+			OutOfBounds = "Whiteout Boundary",
+			Heat = "Heat",
+			Pause = "Pause",
+		},
+		Hints = {
+			PressToPing = "Hold {ActionPing} to ping location.",
+			LowTemp = "Temperature critical, seek warmth!",
+			StormGrace = "You have %.1fs before the storm causes damage.",
+			DirectorHunt = "The director escalated to HUNT!",
+			TutorialMove = "Move with {ActionMove} and stay near the flare.",
+		},
+		Buttons = {
+			Play = "Deploy",
+			Settings = "Settings",
+			Store = "Store",
+			Resume = "Resume",
+			Leave = "Leave",
+			Apply = "Apply",
+		},
+		QuickChat = {
+			GoingToGenerator = "Heading to generator!",
+			MonsterHere = "Monster here!",
+			NeedCan = "Need fuel can!",
+			ReturnZone = "Returning to zone!",
+			TakeHeat = "Take heat pack!",
+			CoverMe = "Cover me!",
+		},
+		Warnings = {
+			Photosensitive = "Photosensitive warning: disable flashes in settings.",
+			VoiceDisabled = "Voice chat unavailable. Quick Chat enabled.",
+			Offline = "Offline mode: progress will not be saved.",
+		},
+	},
+	["ru-ru"] = {
+		UI = {
+			BodyTemp = "Температура тела",
+			Noise = "Шум",
+			Mission = "Задачи",
+			StormWarning = "Белая буря! Вернись в зону.",
+			OutOfBounds = "Граница бури",
+			Heat = "Тепло",
+			Pause = "Пауза",
+		},
+		Hints = {
+			PressToPing = "Удерживай {ActionPing}, чтобы поставить пинг.",
+			LowTemp = "Критический холод! Найди тепло.",
+			StormGrace = "Осталось %.1f с до урона бурей.",
+			DirectorHunt = "Директор: фаза ОХОТА.",
+			TutorialMove = "Двигайся {ActionMove} и держись возле фальшфайера.",
+		},
+		Buttons = {
+			Play = "Вперёд",
+			Settings = "Настройки",
+			Store = "Магазин",
+			Resume = "Продолжить",
+			Leave = "Выйти",
+			Apply = "Применить",
+		},
+		QuickChat = {
+			GoingToGenerator = "Иду к генератору!",
+			MonsterHere = "Монстр здесь!",
+			NeedCan = "Нужна канистра!",
+			ReturnZone = "Возвращаюсь в зону!",
+			TakeHeat = "Возьми термопакет!",
+			CoverMe = "Прикрой меня!",
+		},
+		Warnings = {
+			Photosensitive = "Предупреждение: вспышки можно отключить в настройках.",
+			VoiceDisabled = "Голосовой чат недоступен. Используй быстрые фразы.",
+			Offline = "Оффлайн-режим: прогресс не сохранится.",
+		},
+	},
+	["es-es"] = {
+		UI = {
+			BodyTemp = "Temperatura corporal",
+			Noise = "Ruido",
+			Mission = "Objetivos",
+			StormWarning = "Tormenta blanca, regresa a la zona segura.",
+			OutOfBounds = "Límite de la tormenta",
+			Heat = "Calor",
+			Pause = "Pausa",
+		},
+		Hints = {},
+		Buttons = {
+			Play = "Desplegar",
+			Settings = "Opciones",
+			Store = "Tienda",
+			Resume = "Continuar",
+			Leave = "Salir",
+			Apply = "Aplicar",
+		},
+		QuickChat = {},
+		Warnings = {
+			Photosensitive = "Advertencia: puedes desactivar destellos en ajustes.",
+			VoiceDisabled = "Chat de voz no disponible. Usa chat rápido.",
+			Offline = "Modo sin conexión: progreso no guardado.",
+		},
+	},
+	["pt-br"] = {
+		UI = {
+			BodyTemp = "Temperatura",
+			Noise = "Ruído",
+			Mission = "Missão",
+			StormWarning = "Nevasca! Volte para a zona segura.",
+			OutOfBounds = "Limite da tempestade",
+			Heat = "Calor",
+			Pause = "Pausar",
+		},
+		Hints = {},
+		Buttons = {
+			Play = "Jogar",
+			Settings = "Configurações",
+			Store = "Loja",
+			Resume = "Retomar",
+			Leave = "Sair",
+			Apply = "Aplicar",
+		},
+		QuickChat = {},
+		Warnings = {
+			Photosensitive = "Aviso: flashes podem ser desativados nas configurações.",
+			VoiceDisabled = "Chat de voz indisponível. Use chat rápido.",
+			Offline = "Modo offline: progresso não será salvo.",
+		},
+	},
+}
+
+return table.freeze(Localization)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="10">
+          <Properties>
+            <string name="Name">Quality</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type QualityProfile = {
+	name: string,
+	maxParticles: number,
+	maxSounds: number,
+	enableShadows: boolean,
+	postFX: boolean,
+	snowFX: boolean,
+	vignette: boolean,
+	motionBlur: boolean,
+	maxEnemies: number,
+}
+
+local Profiles: { [string]: QualityProfile } = {
+	MobileLow = {
+		name = "MobileLow",
+		maxParticles = 150,
+		maxSounds = 6,
+		enableShadows = false,
+		postFX = false,
+		snowFX = false,
+		vignette = true,
+		motionBlur = false,
+		maxEnemies = 4,
+	},
+	MobileHigh = {
+		name = "MobileHigh",
+		maxParticles = 250,
+		maxSounds = 8,
+		enableShadows = false,
+		postFX = true,
+		snowFX = true,
+		vignette = true,
+		motionBlur = false,
+		maxEnemies = 5,
+	},
+	Console = {
+		name = "Console",
+		maxParticles = 350,
+		maxSounds = 10,
+		enableShadows = true,
+		postFX = true,
+		snowFX = true,
+		vignette = true,
+		motionBlur = false,
+		maxEnemies = 6,
+	},
+	PC = {
+		name = "PC",
+		maxParticles = 500,
+		maxSounds = 12,
+		enableShadows = true,
+		postFX = true,
+		snowFX = true,
+		vignette = true,
+		motionBlur = true,
+		maxEnemies = 6,
+	},
+}
+
+return table.freeze(Profiles)
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="11">
+          <Properties>
+            <string name="Name">Storm</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type StormFXConfig = {
+	vignette: number,
+	blur: number,
+	snowRate: number,
+	windGain: number,
+	lowpass: number?,
+}
+
+export type StormConfig = {
+	enabled: boolean,
+	grace: number,
+	baseDPS: number,
+	falloffRadius: number,
+	exp: number,
+	tempMult: number,
+	fx: StormFXConfig,
+	sfx: { lowpass: number },
+}
+
+export type PartialStormConfig = {
+	enabled: boolean?,
+	grace: number?,
+	baseDPS: number?,
+	falloffRadius: number?,
+	exp: number?,
+	tempMult: number?,
+	fx: StormFXConfig?,
+	sfx: { lowpass: number }?,
+}
+
+local defaultConfig: StormConfig = {
+	enabled = true,
+	grace = 2,
+	baseDPS = 6,
+	falloffRadius = 35,
+	exp = 1.6,
+	tempMult = 1.8,
+	fx = {
+		vignette = 0.45,
+		blur = 12,
+		snowRate = 1.0,
+		windGain = 1.1,
+		lowpass = 0.6,
+	},
+	sfx = {
+		lowpass = 0.6,
+	},
+}
+
+local missionOverrides: { [number]: PartialStormConfig } = {
+	[0] = { baseDPS = 4, grace = 2.5, falloffRadius = 28, tempMult = 1.5, fx = { vignette = 0.35, blur = 9, snowRate = 0.7, windGain = 0.9, lowpass = 0.6 }, sfx = { lowpass = 0.65 } },
+	[1] = { baseDPS = 5, grace = 2.2, falloffRadius = 32 },
+	[4] = { baseDPS = 6, grace = 2.0, falloffRadius = 35, exp = 1.6 },
+	[7] = { baseDPS = 6.5, grace = 1.8, falloffRadius = 36, exp = 1.7 },
+	[9] = { baseDPS = 7, grace = 1.5, falloffRadius = 38, exp = 1.8 },
+	[11] = { baseDPS = 7.5, grace = 1.3, falloffRadius = 40, exp = 1.85, tempMult = 2.2 },
+}
+
+local Storm = {
+	default = table.freeze(defaultConfig),
+	missionOverrides = table.freeze(missionOverrides),
+}
+
+return Storm
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="12">
+          <Properties>
+            <string name="Name">Weather</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type WeatherProfile = {
+	name: string,
+	wind: number,
+	visibility: number,
+	heatLossMultiplier: number,
+	emNoise: number?,
+	description: string,
+}
+
+local Weather: { [string]: WeatherProfile } = {
+	Calm = {
+		name = "Calm",
+		wind = 0.2,
+		visibility = 0.9,
+		heatLossMultiplier = 1,
+		description = "Тихая ночь. Минимальные потери тепла и высокая видимость.",
+	},
+	Whiteout = {
+		name = "Whiteout",
+		wind = 0.7,
+		visibility = 0.35,
+		heatLossMultiplier = 1.4,
+		description = "Белая мгла. Ветер и пурга сильно ограничивают обзор.",
+	},
+	EM_Storm = {
+		name = "EM_Storm",
+		wind = 0.4,
+		visibility = 0.7,
+		heatLossMultiplier = 1.1,
+		emNoise = 12,
+		description = "Электромагнитная буря. Техника дает сбои, шумы усиливаются.",
+	},
+}
+
+return table.freeze(Weather)
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="13">
+        <Properties>
+          <string name="Name">Math</string>
+        </Properties>
+        <Item class="ModuleScript" referent="14">
+          <Properties>
+            <string name="Name">Easing</string>
+            <string name="Source"><![CDATA[--!strict
+
+local Easing = {}
+
+function Easing.quadInOut(t: number): number
+	if t < 0.5 then
+		return 2 * t * t
+	end
+	return -1 + (4 - 2 * t) * t
+end
+
+function Easing.expEase(t: number, power: number?): number
+	local p = power or 2
+	return (p ^ t - 1) / (p - 1)
+end
+
+function Easing.smoothClamp(value: number, minValue: number, maxValue: number, softness: number): number
+	if value < minValue then
+		return minValue + (value - minValue) * softness
+	elseif value > maxValue then
+		return maxValue + (value - maxValue) * softness
+	end
+	return value
+end
+
+function Easing.dampedSpring(current: number, target: number, velocity: number, dt: number, frequency: number, damping: number): (number, number)
+	local omega = frequency * 2 * math.pi
+	local f = 1 + 2 * damping * omega * dt
+	local oo = omega ^ 2
+	local hoo = oo * dt
+	local hhoo = hoo * dt
+	local detInv = 1 / (f + hhoo)
+	local newPosition = (f * current + dt * velocity + hhoo * target) * detInv
+	local newVelocity = (velocity + hoo * (target - current)) * detInv
+	return newPosition, newVelocity
+end
+
+return Easing
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
+            <string name="Name">Geo</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type CylinderArea = {
+	shape: "cylinder",
+	center: Vector3,
+	radius: number,
+	height: number,
+}
+
+export type PolygonArea = {
+	shape: "polygon",
+	height: number,
+	vertices: { Vector3 },
+}
+
+export type BoxArea = {
+	shape: "box",
+	min: Vector3,
+	max: Vector3,
+}
+
+export type PlayableArea = CylinderArea | PolygonArea | BoxArea
+
+local Geo = {}
+
+function Geo.pointInAABB(point: Vector3, min: Vector3, max: Vector3): boolean
+	return point.X >= min.X and point.Y >= min.Y and point.Z >= min.Z
+		and point.X <= max.X and point.Y <= max.Y and point.Z <= max.Z
+end
+
+function Geo.pointInPolygonXZ(point: Vector3, vertices: { Vector3 }): boolean
+	local windingNumber = 0
+	for i = 1, #vertices do
+		local v1 = vertices[i]
+		local v2 = vertices[(i % #vertices) + 1]
+		if v1.Z <= point.Z then
+			if v2.Z > point.Z and ((point.X - v1.X) * (v2.Z - v1.Z) - (v2.X - v1.X) * (point.Z - v1.Z)) > 0 then
+				windingNumber += 1
+			end
+		else
+			if v2.Z <= point.Z and ((point.X - v1.X) * (v2.Z - v1.Z) - (v2.X - v1.X) * (point.Z - v1.Z)) < 0 then
+				windingNumber -= 1
+			end
+		end
+	end
+	return windingNumber ~= 0
+end
+
+function Geo.distanceFromCylinderEdge(point: Vector3, center: Vector3, radius: number): number
+	local planarPoint = Vector3.new(point.X, center.Y, point.Z)
+	return (planarPoint - center).Magnitude - radius
+end
+
+function Geo.evaluatePlayable(area: PlayableArea, point: Vector3): (boolean, number)
+	if area.shape == "cylinder" then
+		local dist = Geo.distanceFromCylinderEdge(point, area.center, area.radius)
+		local insideHeight = math.abs(point.Y - area.center.Y) <= area.height * 0.5
+		return dist <= 0 and insideHeight, dist
+	elseif area.shape == "polygon" then
+		local inside = Geo.pointInPolygonXZ(point, area.vertices) and math.abs(point.Y - area.vertices[1].Y) <= area.height * 0.5
+		if inside then
+			return true, 0
+		end
+		local minDist = math.huge
+		for _, vertex in ipairs(area.vertices) do
+			local dist = (Vector3.new(point.X, vertex.Y, point.Z) - vertex).Magnitude
+			if dist < minDist then
+				minDist = dist
+			end
+		end
+		return false, minDist
+	elseif area.shape == "box" then
+		local inside = Geo.pointInAABB(point, area.min, area.max)
+		local dx = math.max(area.min.X - point.X, 0, point.X - area.max.X)
+		local dy = math.max(area.min.Y - point.Y, 0, point.Y - area.max.Y)
+		local dz = math.max(area.min.Z - point.Z, 0, point.Z - area.max.Z)
+		local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+		return inside, dist
+	end
+	return false, math.huge
+end
+
+return Geo
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="16">
+          <Properties>
+            <string name="Name">NoiseUtils</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type NoiseKind = "Footstep" | "Impact" | "Machine" | "Voice" | "Decoy"
+
+export type NoiseEvent = {
+	id: number,
+	position: Vector3,
+	loudness: number,
+	kind: NoiseKind,
+	decay: number,
+	sourcePlayer: Player?,
+	createdAt: number,
+}
+
+local NoiseUtils = {}
+
+local nextId = 0
+
+local function newId(): number
+	nextId += 1
+	return nextId
+end
+
+function NoiseUtils.new(position: Vector3, loudness: number, kind: NoiseKind, decay: number, player: Player?): NoiseEvent
+	assert(loudness >= 0, "Loudness must be >= 0")
+	assert(decay > 0, "Decay must be > 0")
+	return {
+		id = newId(),
+		position = position,
+		loudness = loudness,
+		kind = kind,
+		decay = decay,
+		sourcePlayer = player,
+		createdAt = os.clock(),
+	}
+end
+
+function NoiseUtils.evaluate(event: NoiseEvent, timeNow: number): number
+	local elapsed = timeNow - event.createdAt
+	if elapsed <= 0 then
+		return event.loudness
+	end
+	local ratio = math.max(0, 1 - elapsed / event.decay)
+	return event.loudness * ratio
+end
+
+function NoiseUtils.decay(event: NoiseEvent, dt: number)
+	local now = os.clock()
+	local remaining = math.max(0, 1 - (now - event.createdAt) / event.decay)
+	event.loudness = event.loudness * remaining ^ dt
+end
+
+function NoiseUtils.aggregate(events: { NoiseEvent }, position: Vector3, radius: number): number
+	local now = os.clock()
+	local total = 0
+	for _, event in ipairs(events) do
+		local distance = (event.position - position).Magnitude
+		if distance <= radius then
+			local intensity = NoiseUtils.evaluate(event, now)
+			local falloff = 1 - math.clamp(distance / radius, 0, 1)
+			total += intensity * falloff
+		end
+	end
+	return total
+end
+
+function NoiseUtils.getHighest(events: { NoiseEvent }, limit: number): { NoiseEvent }
+	local now = os.clock()
+	local entries = table.clone(events)
+	table.sort(entries, function(a, b)
+		return NoiseUtils.evaluate(a, now) > NoiseUtils.evaluate(b, now)
+	end)
+	local selected = {}
+	for i = 1, math.min(limit, #entries) do
+		table.insert(selected, entries[i])
+	end
+	return selected
+end
+
+return NoiseUtils
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="17">
+          <Properties>
+            <string name="Name">Thermo</string>
+            <string name="Source"><![CDATA[--!strict
+
+export type ThermoState = {
+	bodyTemp: number,
+	externalCooling: number,
+	externalHeating: number,
+	lastUpdate: number,
+}
+
+export type Exposure = {
+	id: string,
+	heatDelta: number,
+	duration: number?,
+	startedAt: number,
+}
+
+local Thermo = {}
+
+function Thermo.newState(initial: number?): ThermoState
+	return {
+		bodyTemp = math.clamp(initial or 70, 0, 100),
+		externalCooling = 0,
+		externalHeating = 0,
+		lastUpdate = os.clock(),
+	}
+end
+
+function Thermo.addHeat(state: ThermoState, amount: number)
+	state.externalHeating += math.max(0, amount)
+end
+
+function Thermo.addCooling(state: ThermoState, amount: number)
+	state.externalCooling += math.max(0, amount)
+end
+
+function Thermo.update(state: ThermoState, dt: number, ambientLoss: number, exposures: { Exposure }, tempMult: number?): number
+	local cooling = ambientLoss + state.externalCooling
+	local heating = state.externalHeating
+	for _, exposure in ipairs(exposures) do
+		if not exposure.duration or os.clock() - exposure.startedAt <= exposure.duration then
+			if exposure.heatDelta >= 0 then
+				heating += exposure.heatDelta
+			else
+				cooling += math.abs(exposure.heatDelta)
+			end
+		end
+	end
+	local multiplier = tempMult or 1
+	local delta = (heating - cooling * multiplier) * dt
+	state.bodyTemp = math.clamp(state.bodyTemp + delta, 0, 100)
+	state.lastUpdate = os.clock()
+	state.externalCooling = 0
+	state.externalHeating = 0
+	return state.bodyTemp
+end
+
+function Thermo.getStatus(state: ThermoState): string
+	if state.bodyTemp >= 65 then
+		return "Warm"
+	elseif state.bodyTemp >= 45 then
+		return "Chilled"
+	elseif state.bodyTemp >= 25 then
+		return "Freezing"
+	elseif state.bodyTemp > 0 then
+		return "Hypothermic"
+	end
+	return "Downed"
+end
+
+function Thermo.fovModifier(state: ThermoState): number
+	if state.bodyTemp >= 50 then
+		return 0
+	end
+	return math.clamp((50 - state.bodyTemp) / 50, 0, 0.22)
+end
+
+function Thermo.speedModifier(state: ThermoState): number
+	if state.bodyTemp >= 60 then
+		return 1
+	end
+	return math.clamp(state.bodyTemp / 60, 0.4, 1)
+end
+
+return Thermo
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="18">
+        <Properties>
+          <string name="Name">Net</string>
+        </Properties>
+        <Item class="ModuleScript" referent="19">
+          <Properties>
+            <string name="Name">ReliableRemote</string>
+            <string name="Source"><![CDATA[--!strict
+
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+export type RateConfig = {
+	rateLimitPerSecond: number,
+	inboundPerSecond: number?,
+	burst: number?,
+	tag: string?,
+}
+
+type TokenBucket = {
+	tokens: number,
+	last: number,
+}
+
+local DEFAULT_RATE: RateConfig = {
+	rateLimitPerSecond = 16,
+	inboundPerSecond = 12,
+	burst = 6,
+	tag = "Remote",
+}
+
+local ReliableRemote = {}
+ReliableRemote.__index = ReliableRemote
+
+local function now(): number
+	return os.clock()
+end
+
+local function stepBucket(bucket: TokenBucket, rate: number, burst: number)
+	local current = now()
+	local delta = current - bucket.last
+	bucket.last = current
+	bucket.tokens = math.min(burst, bucket.tokens + delta * rate)
+end
+
+local function consume(bucket: TokenBucket, rate: number, burst: number): boolean
+	stepBucket(bucket, rate, burst)
+	if bucket.tokens >= 1 then
+		bucket.tokens -= 1
+		return true
+	end
+	return false
+end
+
+function ReliableRemote.fromRemote(remote: RemoteEvent, config: RateConfig?): any
+	assert(remote, "ReliableRemote requires RemoteEvent")
+	local instance = setmetatable({
+		remote = remote,
+		config = config or DEFAULT_RATE,
+		sendBuckets = {} :: { [number]: TokenBucket },
+		receiveBuckets = {} :: { [number]: TokenBucket },
+	}, ReliableRemote)
+	return instance
+end
+
+function ReliableRemote:_bucket(map: { [number]: TokenBucket }, userId: number, burst: number): TokenBucket
+	local bucket = map[userId]
+	if not bucket then
+		bucket = { tokens = burst, last = now() }
+		map[userId] = bucket
+	end
+	return bucket
+end
+
+function ReliableRemote:_canSend(userId: number): boolean
+	local cfg = self.config
+	local burst = cfg.burst or DEFAULT_RATE.burst :: number
+	local bucket = self:_bucket(self.sendBuckets, userId, burst)
+	return consume(bucket, cfg.rateLimitPerSecond, burst)
+end
+
+function ReliableRemote:_canReceive(userId: number): boolean
+	local cfg = self.config
+	local inbound = cfg.inboundPerSecond or cfg.rateLimitPerSecond
+	local burst = cfg.burst or DEFAULT_RATE.burst :: number
+	local bucket = self:_bucket(self.receiveBuckets, userId, burst)
+	return consume(bucket, inbound, burst)
+end
+
+function ReliableRemote:FireClient(player: Player, ...: any)
+	if not RunService:IsServer() then
+		error("FireClient only allowed on server")
+	end
+	if self:_canSend(player.UserId) then
+		self.remote:FireClient(player, ...)
+	end
+end
+
+function ReliableRemote:FireAllClients(...: any)
+	if not RunService:IsServer() then
+		error("FireAllClients only allowed on server")
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if self:_canSend(player.UserId) then
+			self.remote:FireClient(player, ...)
+		end
+	end
+end
+
+function ReliableRemote:FireExcept(except: Player, ...: any)
+	if not RunService:IsServer() then
+		error("FireExcept only allowed on server")
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= except and self:_canSend(player.UserId) then
+			self.remote:FireClient(player, ...)
+		end
+	end
+end
+
+function ReliableRemote:OnServerEvent(callback: (Player, ...any) -> ())
+	if not RunService:IsServer() then
+		error("OnServerEvent only available on server")
+	end
+	return self.remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		if self:_canReceive(player.UserId) then
+			callback(player, ...)
+		else
+			warn(("[%s] Drop inbound event from %s"):format(self.config.tag or "Remote", player.DisplayName))
+		end
+	end)
+end
+
+function ReliableRemote:OnClientEvent(callback: (...any) -> ())
+	if RunService:IsServer() then
+		error("OnClientEvent only available on client")
+	end
+	return self.remote.OnClientEvent:Connect(callback)
+end
+
+return ReliableRemote
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="20">
+        <Properties>
+          <string name="Name">UI</string>
+        </Properties>
+        <Item class="ModuleScript" referent="21">
+          <Properties>
+            <string name="Name">LocalizationClient</string>
+            <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local LocalizationService = game:GetService("LocalizationService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalizationTable = require(ReplicatedStorage.Modules.Config.Localization)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("LocalizationClient")
+
+local LocalizationClient = {}
+
+LocalizationClient._activeLocale = LocalizationService.SystemLocaleId:lower()
+LocalizationClient._listeners = {}
+
+local function resolve(localeId: string): string
+	local lower = localeId:lower()
+	if LocalizationTable[lower] then
+		return lower
+	end
+	local base = lower:split("-")[1]
+	for key, _ in pairs(LocalizationTable) do
+		if key:sub(1, #base) == base then
+			return key
+		end
+	end
+	return "en-us"
+end
+
+LocalizationClient._activeLocale = resolve(LocalizationClient._activeLocale)
+
+function LocalizationClient.SetLocale(localeId: string)
+	local final = resolve(localeId)
+	if LocalizationClient._activeLocale == final then
+		return
+	end
+	LocalizationClient._activeLocale = final
+	for _, callback in ipairs(LocalizationClient._listeners) do
+		task.spawn(callback, final)
+	end
+end
+
+function LocalizationClient.GetLocale(): string
+	return LocalizationClient._activeLocale
+end
+
+function LocalizationClient.GetTable(localeId: string?)
+	local locale = localeId or LocalizationClient._activeLocale
+	local entry = LocalizationTable[locale]
+	if not entry then
+		log.warn("Missing locale", locale)
+		return LocalizationTable["en-us"]
+	end
+	return entry
+end
+
+function LocalizationClient.Translate(path: string, localeId: string?): string
+	local segments = string.split(path, ".")
+	local tableForLocale = LocalizationClient.GetTable(localeId)
+	local current: any = tableForLocale
+	for _, segment in ipairs(segments) do
+		if type(current) == "table" then
+			current = current[segment]
+		end
+	end
+	if type(current) == "string" then
+		return current
+	end
+	log.warn("Missing translation key", path)
+	return path
+end
+
+function LocalizationClient.OnLocaleChanged(callback: (string) -> ())
+	table.insert(LocalizationClient._listeners, callback)
+end
+
+function LocalizationClient.AutoDetect(player: Player)
+	local locale = player.LocaleId ~= "" and player.LocaleId or LocalizationClient._activeLocale
+	LocalizationClient.SetLocale(locale)
+end
+
+return LocalizationClient
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="22">
+          <Properties>
+            <string name="Name">SafeArea</string>
+            <string name="Source"><![CDATA[--!strict
+
+local GuiService = game:GetService("GuiService")
+
+local SafeArea = {}
+
+function SafeArea.apply(screenGui: ScreenGui): Frame
+	local insetX, insetY = GuiService:GetGuiInset()
+	local frame = screenGui:FindFirstChild("SafeAreaFrame") :: Frame?
+	if not frame then
+		frame = Instance.new("Frame")
+		frame.Name = "SafeAreaFrame"
+		frame.BackgroundTransparency = 1
+		frame.Parent = screenGui
+	end
+	frame.Position = UDim2.new(0, insetX, 0, insetY)
+	frame.Size = UDim2.new(1, -insetX * 2, 1, -insetY * 2)
+	return frame
+end
+
+return SafeArea
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">TextFilter</string>
+            <string name="Source"><![CDATA[--!strict
+
+local TextService = game:GetService("TextService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("TextFilter")
+
+local TextFilter = {}
+
+function TextFilter.filterAsync(player: Player, text: string): string
+	local success, result = pcall(function()
+		local filtered = TextService:FilterStringAsync(text, player.UserId)
+		return filtered:GetNonChatStringForBroadcastAsync()
+	end)
+	if not success then
+		log.warn("Filter failed", result)
+		return "###"
+	end
+	return result :: string
+end
+
+function TextFilter.filterForDisplay(text: string, fromPlayer: Player?): string
+	if fromPlayer then
+		return TextFilter.filterAsync(fromPlayer, text)
+	end
+	return text
+end
+
+return TextFilter
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="24">
+          <Properties>
+            <string name="Name">Theme</string>
+            <string name="Source"><![CDATA[--!strict
+
+local Theme = {
+	PrimaryColor = Color3.fromRGB(66, 161, 191),
+	AccentColor = Color3.fromRGB(255, 137, 92),
+	CriticalColor = Color3.fromRGB(215, 64, 64),
+	WarningColor = Color3.fromRGB(255, 198, 92),
+	BackgroundColor = Color3.fromRGB(12, 20, 32),
+	TextColor = Color3.fromRGB(228, 238, 255),
+	SubTextColor = Color3.fromRGB(162, 178, 202),
+	Font = Enum.Font.GothamBold,
+	FontLight = Enum.Font.Gotham,
+	Padding = 8,
+}
+
+return Theme
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="25">
+        <Properties>
+          <string name="Name">Utils</string>
+        </Properties>
+        <Item class="ModuleScript" referent="26">
+          <Properties>
+            <string name="Name">Logger</string>
+            <string name="Source"><![CDATA[--!strict
+
+local RunService = game:GetService("RunService")
+
+export type LogLevel = "debug" | "info" | "warn" | "error"
+
+local Logger = {}
+
+local levelPriority: { [LogLevel]: number } = {
+	debug = 1,
+	info = 2,
+	warn = 3,
+	error = 4,
+}
+
+local profileThresholds: { [string]: number } = {
+	Development = levelPriority.debug,
+	QA = levelPriority.info,
+	Production = levelPriority.warn,
+}
+
+local currentProfile = RunService:IsStudio() and "Development" or "Production"
+local defaultContext: { [string]: any } = {}
+local whitelistTags: { [string]: boolean } = {}
+local blacklistTags: { [string]: boolean } = {}
+
+local function shouldLog(tag: string, level: LogLevel): boolean
+	if blacklistTags[tag] then
+		return false
+	end
+	if next(whitelistTags) and not whitelistTags[tag] then
+		return false
+	end
+	local threshold = profileThresholds[currentProfile] or levelPriority.warn
+	return levelPriority[level] >= threshold
+end
+
+local function applyContext(context: { [string]: any }?, message: string): string
+	if not context then
+		return message
+	end
+	local pieces = {}
+	for key, value in pairs(context) do
+		table.insert(pieces, ("%s=%s"):format(key, tostring(value)))
+	end
+	if #pieces > 0 then
+		return ("%s | %s"):format(table.concat(pieces, " "), message)
+	end
+	return message
+end
+
+local function emit(level: LogLevel, tag: string, context: { [string]: any }?, ...: any)
+	if not shouldLog(tag, level) then
+		return
+	end
+	local prefix = ("[%s][%s]"):format(level:upper(), tag)
+	local str = table.concat(table.pack(...), " ")
+	local payload = applyContext(context or defaultContext, prefix .. " " .. str)
+	if level == "warn" or level == "error" then
+		warn(payload)
+	else
+		print(payload)
+	end
+end
+
+function Logger.setProfile(profileName: string)
+	if profileThresholds[profileName] then
+		currentProfile = profileName
+	else
+		warn("[Logger] Unknown profile", profileName)
+	end
+end
+
+function Logger.setDefaultContext(context: { [string]: any }?)
+	defaultContext = context or {}
+end
+
+function Logger.allowOnly(tags: { string }?)
+	whitelistTags = {}
+	if tags then
+		for _, tag in ipairs(tags) do
+			whitelistTags[tag] = true
+		end
+	end
+end
+
+function Logger.block(tags: { string }?)
+	blacklistTags = {}
+	if tags then
+		for _, tag in ipairs(tags) do
+			blacklistTags[tag] = true
+		end
+	end
+end
+
+function Logger.forTag(tag: string, context: { [string]: any }?)
+	local boundContext = context or {}
+	return {
+		debug = function(...: any)
+			emit("debug", tag, boundContext, ...)
+		end,
+		info = function(...: any)
+			emit("info", tag, boundContext, ...)
+		end,
+		warn = function(...: any)
+			emit("warn", tag, boundContext, ...)
+		end,
+		error = function(...: any)
+			emit("error", tag, boundContext, ...)
+		end,
+		setContext = function(newContext: { [string]: any })
+			boundContext = newContext
+		end,
+	}
+end
+
+return Logger
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="27">
+          <Properties>
+            <string name="Name">Promise</string>
+            <string name="Source"><![CDATA[--!strict
+
+type Status = "Pending" | "Resolved" | "Rejected"
+
+export type Promise<T> = {
+	Then: <R>(self: Promise<T>, onResolved: ((T) -> R)?, onRejected: ((any) -> R)?) -> Promise<R>,
+	Catch: (self: Promise<T>, onRejected: (any) -> T) -> Promise<T>,
+	Timeout: (self: Promise<T>, seconds: number, reason: string?) -> Promise<T>,
+}
+
+local Promise = {}
+Promise.__index = Promise
+
+function Promise.new<T>(executor: (resolve: (T) -> (), reject: (any) -> ()) -> ()): Promise<T>
+	local self = setmetatable({
+		_status = "Pending" :: Status,
+		_value = nil,
+		_reason = nil,
+		_resolveHandlers = {},
+		_rejectHandlers = {},
+	}, Promise)
+
+	local function resolve(value: T)
+		if self._status ~= "Pending" then
+			return
+		end
+		self._status = "Resolved"
+		self._value = value
+		for _, handler in ipairs(self._resolveHandlers) do
+			task.defer(handler, value)
+		end
+		table.clear(self._resolveHandlers)
+		table.clear(self._rejectHandlers)
+	end
+
+	local function reject(reason: any)
+		if self._status ~= "Pending" then
+			return
+		end
+		self._status = "Rejected"
+		self._reason = reason
+		for _, handler in ipairs(self._rejectHandlers) do
+			task.defer(handler, reason)
+		end
+		table.clear(self._resolveHandlers)
+		table.clear(self._rejectHandlers)
+	end
+
+	local ok, err = pcall(executor, resolve, reject)
+	if not ok then
+		reject(err)
+	end
+
+	return self
+end
+
+function Promise.Resolve<T>(value: T): Promise<T>
+	return Promise.new(function(resolve, _)
+		resolve(value)
+	end)
+end
+
+function Promise.Reject<T>(reason: any): Promise<T>
+	return Promise.new(function(_, reject)
+		reject(reason)
+	end)
+end
+
+function Promise:Then<R>(onResolved: ((any) -> R)?, onRejected: ((any) -> R)?): Promise<R>
+	return Promise.new(function(resolve, reject)
+		local function resolveHandler(value: any)
+			if onResolved then
+				local ok, result = pcall(onResolved, value)
+				if ok then
+					resolve(result)
+				else
+					reject(result)
+				end
+			else
+				resolve(value)
+			end
+		end
+
+		local function rejectHandler(reason: any)
+			if onRejected then
+				local ok, result = pcall(onRejected, reason)
+				if ok then
+					resolve(result)
+				else
+					reject(result)
+				end
+			else
+				reject(reason)
+			end
+		end
+
+		if self._status == "Resolved" then
+			resolveHandler(self._value)
+		elseif self._status == "Rejected" then
+			rejectHandler(self._reason)
+		else
+			table.insert(self._resolveHandlers, resolveHandler)
+			table.insert(self._rejectHandlers, rejectHandler)
+		end
+	end)
+end
+
+function Promise:Catch(onRejected: (any) -> any): Promise<any>
+	return self:Then(nil, onRejected)
+end
+
+function Promise:Timeout(seconds: number, reason: string?): Promise<any>
+	return Promise.new(function(resolve, reject)
+		local settled = false
+		self:Then(function(result)
+			if settled then
+				return
+			end
+			settled = true
+			resolve(result)
+		end, function(err)
+			if settled then
+				return
+			end
+			settled = true
+			reject(err)
+		end)
+		task.delay(seconds, function()
+			if not settled then
+				settled = true
+				reject(reason or "Promise timeout")
+			end
+		end)
+	end)
+end
+
+return Promise
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="28">
+      <Properties>
+        <string name="Name">Remotes</string>
+        <string name="Source"><![CDATA[--!strict
+
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local folder = ReplicatedStorage:FindFirstChild("Remotes") :: Folder
+if not folder then
+	local newFolder = Instance.new("Folder")
+	newFolder.Name = "Remotes"
+	newFolder.Parent = ReplicatedStorage
+	folder = newFolder
+end
+
+export type RemoteKind = "RemoteEvent" | "RemoteFunction"
+
+local REMOTE_TEMPLATE: { [string]: RemoteKind } = {
+	StormFX = "RemoteEvent",
+	Heat = "RemoteEvent",
+	Noise = "RemoteEvent",
+	QuickChat = "RemoteEvent",
+	Analytics = "RemoteEvent",
+	Store = "RemoteFunction",
+	Settings = "RemoteFunction",
+	Mission = "RemoteEvent",
+}
+
+local cache: { [string]: RemoteEvent | RemoteFunction } = {}
+
+local function ensureRemote(name: string, className: RemoteKind): RemoteEvent | RemoteFunction
+	local existing = folder:FindFirstChild(name)
+	if existing then
+		cache[name] = existing :: RemoteEvent | RemoteFunction
+		return existing :: RemoteEvent | RemoteFunction
+	end
+	if not RunService:IsServer() then
+		local child = folder:WaitForChild(name)
+		cache[name] = child :: RemoteEvent | RemoteFunction
+		return child :: RemoteEvent | RemoteFunction
+	end
+	local instance = Instance.new(className)
+	instance.Name = name
+	instance.Parent = folder
+	cache[name] = instance
+	return instance
+end
+
+for remoteName, className in pairs(REMOTE_TEMPLATE) do
+	ensureRemote(remoteName, className)
+end
+
+local RemoteRegistry = {}
+
+function RemoteRegistry.Get(name: string): RemoteEvent | RemoteFunction
+	local existing = cache[name]
+	if existing then
+		return existing
+	end
+	local template = REMOTE_TEMPLATE[name]
+	if template then
+		return ensureRemote(name, template)
+	end
+	local child = folder:WaitForChild(name)
+	cache[name] = child :: RemoteEvent | RemoteFunction
+	return child :: RemoteEvent | RemoteFunction
+end
+
+function RemoteRegistry.WaitForEvent(name: string): RemoteEvent
+	local remote = RemoteRegistry.Get(name)
+	if not remote:IsA("RemoteEvent") then
+		error(("[Remotes] %s is not a RemoteEvent"):format(name))
+	end
+	return remote
+end
+
+function RemoteRegistry.WaitForFunction(name: string): RemoteFunction
+	local remote = RemoteRegistry.Get(name)
+	if not remote:IsA("RemoteFunction") then
+		error(("[Remotes] %s is not a RemoteFunction"):format(name))
+	end
+	return remote
+end
+
+return RemoteRegistry
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="29">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="30">
+      <Properties>
+        <string name="Name">AI</string>
+      </Properties>
+      <Item class="ModuleScript" referent="31">
+        <Properties>
+          <string name="Name">Listener</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+
+local Listener = {}
+Listener.__index = Listener
+
+export type ListenerConfig = {
+	speed: number,
+	hearRadius: number,
+	burstSpeed: number,
+	los: number,
+	huntDuration: { number, number },
+}
+
+local log = Logger.forTag("ListenerAI")
+
+function Listener.new(model: Model, config: ListenerConfig, services: any)
+	local self = setmetatable({
+		Model = model,
+		Config = config,
+		Services = services,
+		State = "Patrol",
+		Target = model:GetPivot().Position,
+		LastHeard = os.clock(),
+	}, Listener)
+	return self
+end
+
+function Listener:Update(dt: number)
+	if not self.Model.PrimaryPart then
+		return
+	end
+	if self.State == "Patrol" then
+		self:patrol(dt)
+	elseif self.State == "Investigate" then
+		self:investigate(dt)
+	elseif self.State == "Chase" then
+		self:chase(dt)
+	end
+end
+
+function Listener:patrol(_dt: number)
+	local noises = self.Services.NoiseService.GetTop(self.Model:GetPivot().Position, self.Config.hearRadius, 1)
+	if #noises > 0 then
+		self.State = "Investigate"
+		self.Target = noises[1].position
+		self.LastHeard = os.clock()
+	end
+end
+
+function Listener:investigate(dt: number)
+	local pivot = self.Model:GetPivot()
+	local direction = self.Target - pivot.Position
+	if direction.Magnitude < 4 then
+		self.State = "Patrol"
+		return
+	end
+	local move = direction.Unit * self.Config.speed * dt
+	self.Model:PivotTo(pivot + move)
+	if os.clock() - self.LastHeard > 6 then
+		self.State = "Patrol"
+	end
+end
+
+function Listener:chase(dt: number)
+	local noises = self.Services.NoiseService.GetTop(self.Model:GetPivot().Position, self.Config.hearRadius, 1)
+	if #noises == 0 then
+		self.State = "Investigate"
+		self.LastHeard = os.clock()
+		return
+	end
+	self.Target = noises[1].position
+	self:investigate(dt)
+end
+
+return Listener
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="32">
+        <Properties>
+          <string name="Name">Photophobe</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+
+local Photophobe = {}
+Photophobe.__index = Photophobe
+
+export type PhotophobeConfig = {
+	speed: number,
+	fearLightLux: number,
+	rageMultiplier: number,
+}
+
+local log = Logger.forTag("PhotophobeAI")
+
+function Photophobe.new(model: Model, config: PhotophobeConfig, services: any)
+	local self = setmetatable({
+		Model = model,
+		Config = config,
+		Services = services,
+		State = "Sneak",
+		LastLight = os.clock(),
+	}, Photophobe)
+	return self
+end
+
+function Photophobe:Update(_dt: number)
+	if self.State == "Sneak" then
+		self:sneak()
+	elseif self.State == "Flee" then
+		self:flee()
+	elseif self.State == "Rage" then
+		self:rage()
+	end
+end
+
+function Photophobe:sneak()
+	local lightLevel = math.random()
+	if lightLevel > self.Config.fearLightLux then
+		self.State = "Flee"
+		self.LastLight = os.clock()
+	end
+end
+
+function Photophobe:flee()
+	if os.clock() - self.LastLight > 5 then
+		self.State = "Sneak"
+	end
+end
+
+function Photophobe:rage()
+	-- Placeholder for advanced behavior
+end
+
+return Photophobe
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="33">
+        <Properties>
+          <string name="Name">Spawner</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Listener = require(script.Parent.Listener)
+local Photophobe = require(script.Parent.Photophobe)
+local Thermophage = require(script.Parent.Thermophage)
+
+local Spawner = {}
+local dependencies: any
+
+local log = Logger.forTag("Spawner")
+
+local active = true
+local missionConfig = nil
+local agents: { any } = {}
+
+local function randomPoint(radius: number): Vector3
+	local theta = math.random() * math.pi * 2
+	local distance = math.random() * radius
+	return Vector3.new(math.cos(theta) * distance, 0, math.sin(theta) * distance)
+end
+
+local function createDummyModel(kind: string): Model
+	local model = Instance.new("Model")
+	model.Name = kind
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 4, 2)
+	root.Anchored = true
+	root.CanCollide = false
+	root.Position = randomPoint(120)
+	root.Color = Color3.fromRGB(255, 255, 255)
+	root.Material = Enum.Material.Neon
+	root.Parent = model
+
+	model.PrimaryPart = root
+	model.Parent = workspace
+
+	return model
+end
+
+local function spawnEnemy(kind: string)
+	if not missionConfig then
+		return
+	end
+	local config = dependencies.Config.Enemies[kind]
+	if not config then
+		log.warn("Unknown enemy", kind)
+		return
+	end
+	local model = createDummyModel(kind)
+	local agent
+	if kind == "Listener" then
+		agent = Listener.new(model, {
+			speed = config.speed,
+			hearRadius = config.hearRadius or 60,
+			burstSpeed = config.burst or 8,
+			los = config.visionRadius or 18,
+			huntDuration = config.huntDuration,
+		}, dependencies.Services)
+	elseif kind == "Photophobe" then
+		agent = Photophobe.new(model, {
+			speed = config.speed,
+			fearLightLux = config.lightSensitivity or 0.5,
+			rageMultiplier = config.rageMultiplier or 1.2,
+		}, dependencies.Services)
+	elseif kind == "Thermophage" then
+		agent = Thermophage.new(model, {
+			speed = config.speed,
+			heatFocus = config.heatAffinity or 1,
+			stickiness = config.stickiness or 3,
+		}, dependencies.Services)
+	end
+	if agent then
+		table.insert(agents, agent)
+		log.info("Spawned enemy", kind)
+	end
+end
+
+local function spawnLoop()
+	while true do
+		if not active or not missionConfig then
+			task.wait(2)
+		else
+			local weights = missionConfig.enemyWeights or {}
+			local roll = math.random()
+			local listenerWeight = weights.Listener or 0.5
+			local photophobeWeight = weights.Photophobe or 0.3
+			if roll < listenerWeight then
+				spawnEnemy("Listener")
+			elseif roll < listenerWeight + photophobeWeight then
+				spawnEnemy("Photophobe")
+			else
+				spawnEnemy("Thermophage")
+			end
+			task.wait(math.random(15, 25))
+		end
+	end
+end
+
+local function updateAgents(dt: number)
+	for _, agent in ipairs(agents) do
+		if agent.Update then
+			agent:Update(dt)
+		end
+	end
+end
+
+function Spawner.Init(dep: any)
+	dependencies = dep
+end
+
+function Spawner.Start()
+	RunService.Heartbeat:Connect(updateAgents)
+	task.spawn(spawnLoop)
+end
+
+function Spawner.ApplyMission(mission)
+	missionConfig = mission
+end
+
+function Spawner.SetDebugEnabled(value: boolean)
+	active = value
+end
+
+return Spawner
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="34">
+        <Properties>
+          <string name="Name">Thermophage</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+
+local Thermophage = {}
+Thermophage.__index = Thermophage
+
+export type ThermophageConfig = {
+	speed: number,
+	heatFocus: number,
+	stickiness: number,
+}
+
+local log = Logger.forTag("ThermophageAI")
+
+function Thermophage.new(model: Model, config: ThermophageConfig, services: any)
+	local self = setmetatable({
+		Model = model,
+		Config = config,
+		Services = services,
+		TargetHeat = Vector3.new(),
+		StickTimer = 0,
+	}, Thermophage)
+	return self
+end
+
+function Thermophage:Update(dt: number)
+	if self.TargetHeat.Magnitude == 0 then
+		self:scanForHeat()
+	else
+		self:moveTowardsHeat(dt)
+	end
+end
+
+function Thermophage:scanForHeat()
+	self.TargetHeat = Vector3.new(math.random(-120, 120), 0, math.random(-120, 120))
+end
+
+function Thermophage:moveTowardsHeat(dt: number)
+	local pivot = self.Model:GetPivot()
+	local direction = self.TargetHeat - pivot.Position
+	if direction.Magnitude < 2 then
+		self.StickTimer += dt
+		if self.StickTimer > self.Config.stickiness then
+			self.TargetHeat = Vector3.new()
+			self.StickTimer = 0
+		end
+	else
+		local move = direction.Unit * self.Config.speed * dt
+		self.Model:PivotTo(pivot + move)
+	end
+end
+
+return Thermophage
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="35">
+      <Properties>
+        <string name="Name">AntiCheat</string>
+      </Properties>
+      <Item class="ModuleScript" referent="36">
+        <Properties>
+          <string name="Name">ActionGuard</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("ActionGuard")
+
+local ActionGuard = {}
+local dependencies: any
+
+type Bucket = {
+	tokens: number,
+	last: number,
+}
+
+local buckets: { [number]: Bucket } = {}
+
+local function now(): number
+	return os.clock()
+end
+
+local function canConsume(player: Player, limitPerSecond: number, burst: number): boolean
+	local bucket = buckets[player.UserId]
+	if not bucket then
+		bucket = { tokens = burst, last = now() }
+		buckets[player.UserId] = bucket
+	end
+	local current = now()
+	local delta = current - bucket.last
+	bucket.last = current
+	bucket.tokens = math.min(burst, bucket.tokens + delta * limitPerSecond)
+	if bucket.tokens >= 1 then
+		bucket.tokens -= 1
+		return true
+	end
+	return false
+end
+
+function ActionGuard.Init(dep: any)
+	dependencies = dep
+end
+
+function ActionGuard.Start()
+	-- no-op
+end
+
+function ActionGuard.Validate(player: Player, tag: string, limitPerSecond: number, burst: number): boolean
+	local allowed = canConsume(player, limitPerSecond, burst)
+	if not allowed then
+		log.warn("Action throttled", tag, player.DisplayName)
+	end
+	return allowed
+end
+
+return ActionGuard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="37">
+        <Properties>
+          <string name="Name">MoveValidator</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("MoveValidator")
+
+local MoveValidator = {}
+local dependencies: any
+
+type Tracking = {
+	lastPosition: Vector3,
+	lastCheck: number,
+	exemptUntil: number,
+}
+
+local tracked: { [Player]: Tracking } = {}
+
+function MoveValidator.Init(dep: any)
+	dependencies = dep
+end
+
+function MoveValidator.Start()
+	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		for player, info in pairs(tracked) do
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not root then
+				continue
+			end
+			if now < info.exemptUntil then
+				info.lastPosition = root.Position
+				info.lastCheck = now
+				continue
+			end
+			local delta = now - info.lastCheck
+			if delta <= 0 then
+				continue
+			end
+			local distance = (root.Position - info.lastPosition).Magnitude
+			local speed = distance / delta
+			if speed > 48 then
+				root.CFrame = CFrame.new(info.lastPosition)
+				log.warn("Rubberband", player.DisplayName, math.floor(speed))
+			else
+				info.lastPosition = root.Position
+			end
+			info.lastCheck = now
+		end
+	end)
+
+	Players.PlayerAdded:Connect(function(player)
+		tracked[player] = {
+			lastPosition = Vector3.new(),
+			lastCheck = os.clock(),
+			exemptUntil = os.clock() + 10,
+		}
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		tracked[player] = nil
+	end)
+end
+
+function MoveValidator.MonitorPlayer(player: Player)
+	tracked[player] = {
+		lastPosition = Vector3.new(),
+		lastCheck = os.clock(),
+		exemptUntil = os.clock() + 10,
+	}
+end
+
+function MoveValidator.AddExemption(player: Player, duration: number)
+	local info = tracked[player]
+	if info then
+		info.exemptUntil = math.max(info.exemptUntil, os.clock() + duration)
+	end
+end
+
+return MoveValidator
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="38">
+      <Properties>
+        <string name="Name">GameInit</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local CollectionService = game:GetService("CollectionService")
+
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+Logger.setProfile(RunService:IsStudio() and "Development" or "Production")
+local log = Logger.forTag("GameInit")
+
+local ModulesFolder = ReplicatedStorage:WaitForChild("Modules")
+local ConfigFolder = ModulesFolder:WaitForChild("Config")
+
+local Config = {
+	Items = require(ConfigFolder:WaitForChild("Items")),
+	Enemies = require(ConfigFolder:WaitForChild("Enemies")),
+	Weather = require(ConfigFolder:WaitForChild("Weather")),
+	Storm = require(ConfigFolder:WaitForChild("Storm")),
+	Director = require(ConfigFolder:WaitForChild("Director")),
+	Levels = require(ConfigFolder:WaitForChild("Levels")),
+	Localization = require(ConfigFolder:WaitForChild("Localization")),
+	Economy = require(ConfigFolder:WaitForChild("Economy")),
+	Quality = require(ConfigFolder:WaitForChild("Quality")),
+}
+
+local Services = {
+	Logger = Logger,
+	Config = Config,
+	Remotes = Remotes,
+}
+
+local SaveService = require(script.Parent.Meta.SaveService)
+local AnalyticsService = require(script.Parent.Meta.AnalyticsService)
+local SettingsService = require(script.Parent.Meta.SettingsService)
+local StoreService = require(script.Parent.Meta.StoreService)
+local LiveOpsService = require(script.Parent.Meta.LiveOpsService)
+local HeatService = require(script.Parent.Gameplay.HeatService)
+local NoiseService = require(script.Parent.Gameplay.NoiseService)
+local DirectorServer = require(script.Parent.Gameplay.DirectorServer)
+local StormService = require(script.Parent.Gameplay.StormService)
+local MissionService = require(script.Parent.Gameplay.MissionService)
+local LootService = require(script.Parent.Gameplay.LootService)
+local Spawner = require(script.Parent.AI.Spawner)
+local ActionGuard = require(script.Parent.AntiCheat.ActionGuard)
+local MoveValidator = require(script.Parent.AntiCheat.MoveValidator)
+
+Services.SaveService = SaveService
+Services.Analytics = AnalyticsService
+Services.SettingsService = SettingsService
+Services.StoreService = StoreService
+Services.LiveOpsService = LiveOpsService
+Services.HeatService = HeatService
+Services.NoiseService = NoiseService
+Services.Director = DirectorServer
+Services.StormService = StormService
+Services.MissionService = MissionService
+Services.LootService = LootService
+Services.Spawner = Spawner
+Services.ActionGuard = ActionGuard
+Services.MoveValidator = MoveValidator
+
+local DEPENDENCY_PACKAGE = {
+	Services = Services,
+	Config = Config,
+	Logger = Logger,
+	Remotes = Remotes,
+}
+
+local DEV_IDS = {
+	123456,
+	987654,
+}
+
+local function isDeveloper(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	for _, id in ipairs(DEV_IDS) do
+		if player.UserId == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function ensureEnvironment()
+	local function ensureFolder(parent: Instance, name: string): Folder
+		local folder = parent:FindFirstChild(name) :: Folder
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = name
+			folder.Parent = parent
+		end
+		return folder
+	end
+
+	local levelsFolder = ensureFolder(workspace, "Levels")
+	for _, name in ipairs({ "Act1", "Act2", "Act3", "Final" }) do
+		ensureFolder(levelsFolder, name)
+	end
+	ensureFolder(workspace, "NavBounds")
+
+	workspace.StreamingEnabled = true
+	workspace.StreamingMinRadius = 128
+	workspace.StreamingTargetRadius = 300
+	workspace.FallenPartsDestroyHeight = -150
+
+	Lighting.Brightness = 1.4
+	Lighting.ClockTime = 0.1
+	Lighting.FogStart = 10
+	Lighting.FogEnd = 100
+	Lighting.FogColor = Color3.fromRGB(122, 150, 175)
+
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local atmosphere = Instance.new("Atmosphere")
+		atmosphere.Density = 0.5
+		atmosphere.Offset = 0.2
+		atmosphere.Color = Color3.fromRGB(191, 218, 255)
+		atmosphere.Decay = Color3.fromRGB(85, 110, 135)
+		atmosphere.Parent = Lighting
+	end
+
+	if not Lighting:FindFirstChildOfClass("ColorCorrectionEffect") then
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("BlurEffect") then
+		local blur = Instance.new("BlurEffect")
+		blur.Size = 0
+		blur.Parent = Lighting
+	end
+
+	local busFolder = SoundService:FindFirstChild("Bus") :: Folder
+	if not busFolder then
+		busFolder = Instance.new("Folder")
+		busFolder.Name = "Bus"
+		busFolder.Parent = SoundService
+	end
+	local function ensureGroup(name: string, volume: number)
+		local group = busFolder:FindFirstChild(name) :: SoundGroup
+		if not group then
+			group = Instance.new("SoundGroup")
+			group.Name = name
+			group.Volume = volume
+			group.Parent = busFolder
+		end
+		return group
+	end
+	ensureGroup("Ambient", 0.6)
+	ensureGroup("FX", 0.8)
+	ensureGroup("UI", 0.8)
+
+	if not SoundService:FindFirstChild("StormWind") then
+		local storm = Instance.new("Sound")
+		storm.Name = "StormWind"
+		storm.SoundId = "rbxassetid://9135148925"
+		storm.Volume = 0.2
+		storm.Looped = true
+		storm.RollOffMaxDistance = 200
+		storm.RollOffMode = Enum.RollOffMode.Linear
+		storm.SoundGroup = busFolder:FindFirstChild("Ambient") :: SoundGroup
+		storm.Parent = SoundService
+	end
+end
+
+local function setupDependencies()
+	for _, module in ipairs({
+		SaveService,
+		AnalyticsService,
+		SettingsService,
+		StoreService,
+		LiveOpsService,
+		HeatService,
+		NoiseService,
+		DirectorServer,
+		StormService,
+		MissionService,
+		LootService,
+		Spawner,
+		ActionGuard,
+		MoveValidator,
+	}) do
+		if type(module.Init) == "function" then
+			module.Init(DEPENDENCY_PACKAGE)
+		end
+	end
+	for _, module in ipairs({
+		SaveService,
+		AnalyticsService,
+		SettingsService,
+		StoreService,
+		LiveOpsService,
+		HeatService,
+		NoiseService,
+		DirectorServer,
+		StormService,
+		MissionService,
+		LootService,
+		Spawner,
+		ActionGuard,
+		MoveValidator,
+	}) do
+		if type(module.Start) == "function" then
+			module.Start()
+		end
+	end
+end
+
+local quickChatWrapper = ReliableRemote.fromRemote(Remotes.WaitForEvent("QuickChat"), { rateLimitPerSecond = 6, inboundPerSecond = 4, tag = "QuickChat" })
+
+quickChatWrapper:OnServerEvent(function(player: Player, payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	if payload.type == "QuickPhrase" and payload.key then
+		Services.Analytics.Track("QuickChat", { player = player.UserId, key = payload.key })
+	elseif payload.type == "Ping" then
+		Services.Analytics.Track("Ping", { player = player.UserId })
+	elseif payload.type == "Interact" then
+		-- placeholder hook for server-side interactions
+	end
+end)
+
+local function notifyVoiceDisabled(player: Player)
+	quickChatWrapper:FireClient(player, {
+		type = "VoiceHint",
+		messageKey = "Warnings.VoiceDisabled",
+	})
+end
+
+local function setupDevCommands(player: Player)
+	player.Chatted:Connect(function(message)
+		if not isDeveloper(player) then
+			return
+		end
+		local args = string.split(message, " ")
+		local command = args[1]
+		if command == "!tp" and args[2] and args[3] and args[4] then
+			local x = tonumber(args[2])
+			local y = tonumber(args[3])
+			local z = tonumber(args[4])
+			if x and y and z and player.Character and player.Character.PrimaryPart then
+				player.Character:SetPrimaryPartCFrame(CFrame.new(x, y, z))
+			end
+		elseif command == "!give" and args[2] then
+			MissionService.DebugGiveItem(player, args[2])
+		elseif command == "!storm" and args[2] then
+			if args[2] == "on" then
+				StormService.SetForceEnabled(true)
+			elseif args[2] == "off" then
+				StormService.SetForceEnabled(false)
+			end
+		elseif command == "!ai" and args[2] then
+			Spawner.SetDebugEnabled(args[2] == "on")
+		elseif command == "!heat" and args[2] == "set" and args[3] then
+			local temp = tonumber(args[3])
+			if temp then
+				HeatService.DebugSetTemperature(player, temp)
+			end
+		elseif command == "!mission" and args[2] == "load" and args[3] then
+			local missionId = tonumber(args[3])
+			if missionId then
+				MissionService.DebugLoadMission(missionId)
+			end
+		end
+	end)
+end
+
+local function handlePlayer(player: Player)
+	setupDevCommands(player)
+	notifyVoiceDisabled(player)
+	SaveService.LoadProfile(player):Then(function()
+		SettingsService.SyncPlayer(player)
+		MoveValidator.MonitorPlayer(player)
+	end):Catch(function(err)
+		log.warn("Profile load failed", err)
+	end)
+end
+
+Players.PlayerAdded:Connect(handlePlayer)
+Players.PlayerRemoving:Connect(function(player)
+	MissionService.PlayerRemoving(player)
+	SaveService.ReleaseProfile(player)
+end)
+
+ensureEnvironment()
+setupDependencies()
+
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(handlePlayer, player)
+end
+
+log.info("Expedition No7 initialised.")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="39">
+      <Properties>
+        <string name="Name">Gameplay</string>
+      </Properties>
+      <Item class="ModuleScript" referent="40">
+        <Properties>
+          <string name="Name">DirectorServer</string>
+          <string name="Source"><![CDATA[--!strict
+
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local DirectorServer = {}
+local dependencies: any
+local log = Logger.forTag("Director")
+
+type Phase = "Calm" | "Pressure" | "Hunt" | "Cooldown"
+
+local state = {
+	phase = "Calm" :: Phase,
+	budget = 0,
+	timeInPhase = 0,
+	missionId = 0,
+}
+
+local thresholds = {
+	calming = 20,
+	pressure = 55,
+	hunt = 80,
+}
+
+local broadcastWrapper = ReliableRemote.fromRemote(Remotes.WaitForEvent("Mission"), { rateLimitPerSecond = 8, inboundPerSecond = 4, tag = "DirectorPhase" })
+local lastBroadcast = 0
+
+local function setPhase(newPhase: Phase)
+	if state.phase == newPhase then
+		return
+	end
+	state.phase = newPhase
+	state.timeInPhase = 0
+	if dependencies.Services.Analytics then
+		dependencies.Services.Analytics.Track("AIPhase", { phase = newPhase, mission = state.missionId })
+	end
+	lastBroadcast = 0
+end
+
+local function updatePhase(dt: number)
+	state.timeInPhase += dt
+	local budget = state.budget
+	if state.phase == "Calm" then
+		if budget >= thresholds.pressure then
+			setPhase("Pressure")
+		end
+	elseif state.phase == "Pressure" then
+		if budget >= thresholds.hunt then
+			setPhase("Hunt")
+		elseif budget <= thresholds.calming then
+			setPhase("Calm")
+		end
+	elseif state.phase == "Hunt" then
+		if state.timeInPhase > 30 and budget <= thresholds.pressure then
+			setPhase("Cooldown")
+		end
+	elseif state.phase == "Cooldown" then
+		if state.timeInPhase > 20 then
+			setPhase("Calm")
+		elseif budget >= thresholds.pressure then
+			setPhase("Pressure")
+		end
+	end
+end
+
+local function broadcast()
+	local now = os.clock()
+	if now - lastBroadcast < 1 then
+		return
+	end
+	lastBroadcast = now
+	broadcastWrapper:FireAllClients({
+		type = "DirectorPhase",
+		phase = state.phase,
+		budget = state.budget,
+	})
+end
+
+local function heartbeat(dt: number)
+	local decay = dependencies.Config.Director.decayPerSecond
+	state.budget = math.max(0, state.budget - decay * dt)
+	local noiseBudget = dependencies.Services.NoiseService.GetBudget()
+	state.budget += noiseBudget * 0.25 * dt
+	updatePhase(dt)
+	broadcast()
+end
+
+function DirectorServer.Init(dep: any)
+	dependencies = dep
+end
+
+function DirectorServer.Start()
+	RunService.Heartbeat:Connect(heartbeat)
+end
+
+function DirectorServer.GetPhase(): Phase
+	return state.phase
+end
+
+function DirectorServer.ApplyMissionConfig(mission)
+	state.missionId = mission.id
+	thresholds.calming = mission.director.calming
+	thresholds.pressure = mission.director.pressure
+	thresholds.hunt = mission.director.hunt
+	state.phase = "Calm"
+	state.budget = 0
+	state.timeInPhase = 0
+end
+
+function DirectorServer.AddBudget(amount: number)
+	state.budget += amount
+end
+
+return DirectorServer
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="41">
+        <Properties>
+          <string name="Name">HeatService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Thermo = require(ReplicatedStorage.Modules.Math.Thermo)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local HeatService = {}
+local dependencies: any
+local log = Logger.forTag("HeatService")
+
+type PlayerState = {
+	state: Thermo.ThermoState,
+	exposures: { [string]: Thermo.Exposure },
+	paused: boolean,
+	lastBroadcast: number,
+	stormMultiplier: number,
+}
+
+local playerStates: { [Player]: PlayerState } = {}
+local remoteWrapper = ReliableRemote.fromRemote(Remotes.WaitForEvent("Heat"), { rateLimitPerSecond = 12, inboundPerSecond = 6, tag = "Heat" })
+
+local BROADCAST_INTERVAL = 0.33
+
+local function getWeatherMultiplier(): number
+	local missionService = dependencies.Services.MissionService
+	local weather = missionService and missionService.GetActiveWeather()
+	return weather and weather.heatLossMultiplier or 1
+end
+
+local function broadcastState(player: Player, state: PlayerState)
+	local now = os.clock()
+	if now - state.lastBroadcast < BROADCAST_INTERVAL then
+		return
+	end
+	state.lastBroadcast = now
+	local payload = {
+		bodyTemp = state.state.bodyTemp,
+		status = Thermo.getStatus(state.state),
+		fovMod = Thermo.fovModifier(state.state),
+		speedMod = Thermo.speedModifier(state.state),
+	}
+	remoteWrapper:FireClient(player, payload)
+	player:SetAttribute("BodyTemp", state.state.bodyTemp)
+end
+
+local function tickPlayer(player: Player, state: PlayerState, dt: number)
+	if state.paused then
+		return
+	end
+	local exposures = {}
+	for _, exposure in pairs(state.exposures) do
+		table.insert(exposures, exposure)
+	end
+	local multiplier = math.max(1, state.stormMultiplier) * getWeatherMultiplier()
+	local newTemp = Thermo.update(state.state, dt, 0.6, exposures, multiplier)
+	if newTemp <= 0 then
+		local character = player.Character
+		if character then
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum:TakeDamage(dt * 5)
+			end
+		end
+	end
+	broadcastState(player, state)
+end
+
+local function onHeartbeat(dt: number)
+	for player, state in pairs(playerStates) do
+		tickPlayer(player, state, dt)
+	end
+end
+
+local function addPlayer(player: Player)
+	playerStates[player] = {
+		state = Thermo.newState(70),
+		exposures = {},
+		paused = false,
+		lastBroadcast = 0,
+		stormMultiplier = 1,
+	}
+	broadcastState(player, playerStates[player])
+end
+
+local function removePlayer(player: Player)
+	playerStates[player] = nil
+end
+
+function HeatService.Init(dep: any)
+	dependencies = dep
+end
+
+function HeatService.Start()
+	for _, player in ipairs(Players:GetPlayers()) do
+		addPlayer(player)
+	end
+	Players.PlayerAdded:Connect(addPlayer)
+	Players.PlayerRemoving:Connect(removePlayer)
+	RunService.Heartbeat:Connect(onHeartbeat)
+end
+
+function HeatService.ApplyDelta(player: Player, delta: number, source: string?)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	if delta >= 0 then
+		Thermo.addHeat(state.state, delta)
+	else
+		Thermo.addCooling(state.state, -delta)
+	end
+	state.lastBroadcast = 0
+	broadcastState(player, state)
+	if dependencies.Services.Analytics then
+		dependencies.Services.Analytics.Track("HeatTick", {
+			player = player.UserId,
+			delta = delta,
+			source = source or "External",
+		})
+	end
+end
+
+function HeatService.RegisterExposure(player: Player, id: string, heatDelta: number, duration: number?)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	state.exposures[id] = {
+		id = id,
+		heatDelta = heatDelta,
+		duration = duration,
+		startedAt = os.clock(),
+	}
+end
+
+function HeatService.ClearExposure(player: Player, id: string)
+	local state = playerStates[player]
+	if state then
+		state.exposures[id] = nil
+	end
+end
+
+function HeatService.SetStormMultiplier(player: Player, multiplier: number)
+	local state = playerStates[player]
+	if state then
+		state.stormMultiplier = multiplier
+	end
+end
+
+function HeatService.DebugSetTemperature(player: Player, value: number)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	state.state.bodyTemp = math.clamp(value, 0, 100)
+	state.lastBroadcast = 0
+	broadcastState(player, state)
+end
+
+function HeatService.SetPaused(player: Player, paused: boolean)
+	local state = playerStates[player]
+	if state then
+		state.paused = paused
+	end
+end
+
+function HeatService.GetState(player: Player)
+	return playerStates[player]
+end
+
+return HeatService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="42">
+        <Properties>
+          <string name="Name">LootService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+
+local LootService = {}
+local dependencies: any
+local log = Logger.forTag("LootService")
+
+local containers: { Model } = {}
+
+local function clearContainers()
+	for _, container in ipairs(containers) do
+		if container and container.Parent then
+			container:Destroy()
+		end
+	end
+	table.clear(containers)
+end
+
+local function choose(lootTable)
+	local totalWeight = 0
+	for _, entry in ipairs(lootTable) do
+		totalWeight += entry.weight
+	end
+	local roll = math.random() * totalWeight
+	for _, entry in ipairs(lootTable) do
+		roll -= entry.weight
+		if roll <= 0 then
+			return entry.item
+		end
+	end
+	return lootTable[#lootTable].item
+end
+
+local function createContainer(position: Vector3, lootTableName: string)
+	local lootTable = dependencies.Config.Economy.LootTables[lootTableName]
+	if not lootTable then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "LootContainer"
+
+	local base = Instance.new("Part")
+	base.Name = "ContainerBase"
+	base.Anchored = true
+	base.CanCollide = true
+	base.Size = Vector3.new(4, 2, 4)
+	base.Color = Color3.fromRGB(110, 120, 130)
+	base.Material = Enum.Material.Metal
+	base.Position = position
+	base.Parent = model
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "LootPrompt"
+	prompt.ActionText = "Search"
+	prompt.HoldDuration = 1.5
+	prompt.MaxActivationDistance = 12
+	prompt.Parent = base
+
+	local claimed = false
+	prompt.Triggered:Connect(function(player: Player)
+		if claimed then
+			return
+		end
+		claimed = true
+		local item = choose(lootTable)
+		dependencies.Services.SaveService.AddInventory(player, item, 1)
+		dependencies.Services.Analytics.Track("LootClaim", { player = player.UserId, item = item })
+		model:Destroy()
+	end)
+
+	model.Parent = workspace
+	table.insert(containers, model)
+end
+
+local function spawnLoot(mission)
+	clearContainers()
+	if mission.checkpoints then
+		for _, checkpoint in ipairs(mission.checkpoints) do
+			createContainer(checkpoint.position + Vector3.new(math.random(-6, 6), 0, math.random(-6, 6)), "Common")
+		end
+	end
+end
+
+function LootService.Init(dep: any)
+	dependencies = dep
+end
+
+function LootService.Start()
+	-- no-op
+end
+
+function LootService.ApplyMission(mission)
+	spawnLoot(mission)
+	log.info("Loot containers spawned", mission.id)
+end
+
+return LootService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="43">
+        <Properties>
+          <string name="Name">MissionService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local MissionService = {}
+local dependencies: any
+local log = Logger.forTag("MissionService")
+
+type MissionState = {
+	id: number,
+	status: "Waiting" | "Active" | "Complete" | "Failed",
+	startedAt: number,
+	goalsCompleted: { [number]: boolean },
+	currentCheckpoint: number,
+}
+
+local state: MissionState = {
+	id = -1,
+	status = "Waiting",
+	startedAt = os.clock(),
+	goalsCompleted = {},
+	currentCheckpoint = 0,
+}
+
+local missionRemote = ReliableRemote.fromRemote(Remotes.WaitForEvent("Mission"), { rateLimitPerSecond = 6, inboundPerSecond = 4, tag = "Mission" })
+
+local function broadcast(payload: any)
+	missionRemote:FireAllClients(payload)
+end
+
+local function spawnCheckpoint(position: Vector3, index: number)
+	local name = ("Checkpoint_%d"):format(index)
+	local existing = workspace:FindFirstChild(name)
+	if existing then
+		existing:Destroy()
+	end
+	local marker = Instance.new("Part")
+	marker.Name = name
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.Material = Enum.Material.Neon
+	marker.Color = Color3.fromRGB(255, 200, 120)
+	marker.Size = Vector3.new(4, 0.25, 4)
+	marker.Position = position + Vector3.new(0, 0.2, 0)
+	marker.Parent = workspace
+	CollectionService:AddTag(marker, "Checkpoint")
+end
+
+local function clearCheckpoints()
+	for _, instance in ipairs(CollectionService:GetTagged("Checkpoint")) do
+		instance:Destroy()
+	end
+end
+
+local function sendState(player: Player)
+	missionRemote:FireClient(player, {
+		type = "MissionState",
+		id = state.id,
+		goals = state.goalsCompleted,
+		status = state.status,
+		checkpoint = state.currentCheckpoint,
+	})
+end
+
+local function applyMission(mission)
+	state.id = mission.id
+	state.status = "Active"
+	state.startedAt = os.clock()
+	state.goalsCompleted = {}
+	state.currentCheckpoint = 0
+	for goalIndex = 1, #mission.goals do
+		state.goalsCompleted[goalIndex] = false
+	end
+	clearCheckpoints()
+	if mission.checkpoints then
+		for index, checkpoint in ipairs(mission.checkpoints) do
+			spawnCheckpoint(checkpoint.position, index)
+		end
+	end
+	broadcast({ type = "MissionStart", mission = mission.id, title = mission.title, goals = mission.goals })
+	dependencies.Services.Analytics.Track("MissionStart", { mission = mission.id })
+	dependencies.Services.Director.ApplyMissionConfig(mission)
+	dependencies.Services.StormService.ApplyMission(mission)
+	dependencies.Services.LootService.ApplyMission(mission)
+	dependencies.Services.Spawner.ApplyMission(mission)
+end
+
+local function getMissionConfig(missionId: number)
+	return dependencies.Config.Levels[missionId] or dependencies.Config.Levels[0]
+end
+
+function MissionService.Init(dep: any)
+	dependencies = dep
+end
+
+function MissionService.Start()
+	Players.PlayerAdded:Connect(function(player)
+		sendState(player)
+	end)
+	MissionService.LoadMission(0)
+end
+
+function MissionService.LoadMission(missionId: number)
+	local mission = getMissionConfig(missionId)
+	applyMission(mission)
+end
+
+function MissionService.CompleteGoal(goalIndex: number)
+	if state.status ~= "Active" then
+		return
+	end
+	state.goalsCompleted[goalIndex] = true
+	broadcast({ type = "MissionGoal", index = goalIndex, completed = true })
+	for _, completed in pairs(state.goalsCompleted) do
+		if not completed then
+			return
+		end
+	end
+	state.status = "Complete"
+	dependencies.Services.Analytics.Track("MissionEnd", { mission = state.id, result = "Success" })
+	broadcast({ type = "MissionComplete", mission = state.id })
+end
+
+function MissionService.FailMission(reason: string)
+	if state.status ~= "Active" then
+		return
+	end
+	state.status = "Failed"
+	dependencies.Services.Analytics.Track("MissionEnd", { mission = state.id, result = "Failure", reason = reason })
+	broadcast({ type = "MissionFailed", mission = state.id, reason = reason })
+end
+
+function MissionService.CheckpointReached(player: Player, index: number)
+	if index <= state.currentCheckpoint then
+		return
+	end
+	state.currentCheckpoint = index
+	dependencies.Services.Analytics.Track("MissionCheckpoint", {
+		mission = state.id,
+		checkpoint = index,
+		player = player.UserId,
+	})
+	broadcast({ type = "MissionCheckpoint", checkpoint = index })
+end
+
+function MissionService.GetActiveWeather()
+	local mission = getMissionConfig(state.id)
+	return dependencies.Config.Weather[mission.startWeather]
+end
+
+function MissionService.PlayerRemoving(player: Player)
+	-- placeholder for persistence
+end
+
+function MissionService.DebugLoadMission(missionId: number)
+	MissionService.LoadMission(missionId)
+end
+
+function MissionService.DebugGiveItem(player: Player, itemName: string)
+	dependencies.Services.Analytics.Track("DebugGive", { player = player.UserId, item = itemName })
+end
+
+return MissionService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="44">
+        <Properties>
+          <string name="Name">NoiseService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local NoiseUtils = require(ReplicatedStorage.Modules.Math.NoiseUtils)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local NoiseService = {}
+local dependencies: any
+local log = Logger.forTag("NoiseService")
+
+local noiseEvents: { NoiseUtils.NoiseEvent } = {}
+local remoteWrapper = ReliableRemote.fromRemote(Remotes.WaitForEvent("Noise"), { rateLimitPerSecond = 10, inboundPerSecond = 6, tag = "Noise" })
+
+local BROADCAST_INTERVAL = 0.5
+local lastBroadcast = 0
+
+local function prune()
+	local now = os.clock()
+	local keep = {}
+	for _, event in ipairs(noiseEvents) do
+		if NoiseUtils.evaluate(event, now) > 1 then
+			table.insert(keep, event)
+		end
+	end
+	noiseEvents = keep
+end
+
+local function aggregateFor(player: Player): number
+	local character = player.Character
+	if not character then
+		return 0
+	end
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return 0
+	end
+	return NoiseUtils.aggregate(noiseEvents, root.Position, 80)
+end
+
+local function heartbeat(dt: number)
+	prune()
+	local now = os.clock()
+	if now - lastBroadcast < BROADCAST_INTERVAL then
+		return
+	end
+	lastBroadcast = now
+	for _, player in ipairs(Players:GetPlayers()) do
+		local loudness = aggregateFor(player)
+		remoteWrapper:FireClient(player, { loudness = loudness })
+	end
+end
+
+function NoiseService.Init(dep: any)
+	dependencies = dep
+end
+
+function NoiseService.Start()
+	RunService.Heartbeat:Connect(heartbeat)
+end
+
+function NoiseService.PushNoise(player: Player?, position: Vector3, loudness: number, kind: NoiseUtils.NoiseKind, decay: number)
+	local event = NoiseUtils.new(position, loudness, kind, decay, player)
+	table.insert(noiseEvents, event)
+	if dependencies.Services.Analytics then
+		dependencies.Services.Analytics.Track("NoiseAgg", {
+			player = player and player.UserId or 0,
+			loudness = loudness,
+			kind = kind,
+		})
+	end
+end
+
+function NoiseService.GetBudget(): number
+	local total = 0
+	local now = os.clock()
+	for _, event in ipairs(noiseEvents) do
+		total += NoiseUtils.evaluate(event, now)
+	end
+	return total
+end
+
+function NoiseService.GetTop(position: Vector3, radius: number, limit: number)
+	return NoiseUtils.getHighest(noiseEvents, limit)
+end
+
+return NoiseService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="45">
+        <Properties>
+          <string name="Name">StormService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Geo = require(ReplicatedStorage.Modules.Math.Geo)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local StormService = {}
+local dependencies: any
+local log = Logger.forTag("StormService")
+
+type StormState = "Safe" | "Grace" | "Damage"
+
+type PlayerState = {
+	state: StormState,
+	timer: number,
+	lastDist: number,
+}
+
+local playerStates: { [Player]: PlayerState } = {}
+local missionConfig = nil :: any
+local forcedEnabled: boolean? = nil
+local remoteWrapper = ReliableRemote.fromRemote(Remotes.WaitForEvent("StormFX"), { rateLimitPerSecond = 12, inboundPerSecond = 4, tag = "StormFX" })
+
+local function defaultArea(): Geo.PlayableArea
+	return {
+		shape = "cylinder",
+		center = Vector3.new(),
+		radius = 140,
+		height = 120,
+	}
+end
+
+local function mergeStorm()
+	if not missionConfig then
+		return dependencies.Config.Storm.default
+	end
+	local override = dependencies.Config.Storm.missionOverrides[missionConfig.id]
+	local merged = {}
+	for key, value in pairs(dependencies.Config.Storm.default) do
+		merged[key] = value
+	end
+	if override then
+		for key, value in pairs(override) do
+			merged[key] = value
+		end
+	end
+	if missionConfig.storm then
+		for key, value in pairs(missionConfig.storm) do
+			merged[key] = value
+		end
+	end
+	return merged
+end
+
+local function ensureState(player: Player): PlayerState
+	local state = playerStates[player]
+	if not state then
+		state = { state = "Safe", timer = 0, lastDist = 0 }
+		playerStates[player] = state
+	end
+	return state
+end
+
+local function sendFX(player: Player, payload: any)
+	remoteWrapper:FireClient(player, payload)
+end
+
+local function clearEffects(player: Player, state: PlayerState)
+	if state.state ~= "Safe" then
+		state.state = "Safe"
+		state.timer = 0
+		sendFX(player, { active = false })
+		dependencies.Services.HeatService.SetStormMultiplier(player, 1)
+		if dependencies.Services.Analytics then
+			dependencies.Services.Analytics.Track("StormReturn", {
+				player = player.UserId,
+				mission = missionConfig and missionConfig.id or -1,
+			})
+		end
+	end
+end
+
+local function applyDamage(player: Player, params: any, dt: number, distance: number)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+	local fall = math.max(0, distance) / math.max(params.falloffRadius, 1)
+	local dps = params.baseDPS * (1 + fall ^ params.exp)
+	humanoid:TakeDamage(dps * dt)
+	dependencies.Services.HeatService.ApplyDelta(player, -params.tempMult * dt, "Storm")
+	if dependencies.Services.Analytics then
+		dependencies.Services.Analytics.Track("StormOutOfBounds", {
+			player = player.UserId,
+			mission = missionConfig and missionConfig.id or -1,
+			dist = distance,
+			dps = dps,
+		})
+	end
+end
+
+local function evaluatePlayer(player: Player, dt: number)
+	local params = mergeStorm()
+	if forcedEnabled ~= nil then
+		params.enabled = forcedEnabled
+	end
+	if not params.enabled then
+		return
+	end
+
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local area = missionConfig and missionConfig.playableArea or defaultArea()
+	local inside, distance = Geo.evaluatePlayable(area, root.Position)
+	local state = ensureState(player)
+	state.lastDist = distance
+
+	if inside then
+		clearEffects(player, state)
+		return
+	end
+
+	dependencies.Services.HeatService.SetStormMultiplier(player, params.tempMult)
+
+	if state.state == "Safe" then
+		state.state = "Grace"
+		state.timer = 0
+		sendFX(player, { active = true, phase = "Grace", params = params })
+		if dependencies.Services.Analytics then
+			dependencies.Services.Analytics.Track("StormOutOfBounds", {
+				player = player.UserId,
+				mission = missionConfig and missionConfig.id or -1,
+				dist = distance,
+				entering = true,
+			})
+		end
+	elseif state.state == "Grace" then
+		state.timer += dt
+		if state.timer >= params.grace then
+			state.state = "Damage"
+			sendFX(player, { active = true, phase = "Damage", params = params })
+		end
+	elseif state.state == "Damage" then
+		applyDamage(player, params, dt, distance)
+	end
+end
+
+local function heartbeat(dt: number)
+	for _, player in ipairs(Players:GetPlayers()) do
+		evaluatePlayer(player, dt)
+	end
+end
+
+function StormService.Init(dep: any)
+	dependencies = dep
+end
+
+function StormService.Start()
+	RunService.Heartbeat:Connect(heartbeat)
+end
+
+function StormService.ApplyMission(mission)
+	missionConfig = mission
+	for player, state in pairs(playerStates) do
+		clearEffects(player, state)
+	end
+	log.info("Configured storm for mission", mission.id)
+end
+
+function StormService.SetForceEnabled(enabled: boolean?)
+	forcedEnabled = enabled
+end
+
+return StormService
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="46">
+      <Properties>
+        <string name="Name">Meta</string>
+      </Properties>
+      <Item class="ModuleScript" referent="47">
+        <Properties>
+          <string name="Name">AnalyticsService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local AnalyticsService = game:GetService("AnalyticsService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+local ReliableRemote = require(ReplicatedStorage.Modules.Net.ReliableRemote)
+
+local Analytics = {}
+local dependencies: any
+local log = Logger.forTag("Analytics")
+
+local remoteWrapper = nil
+
+local function submit(eventName: string, payload: { [string]: any }?)
+	local eventPayload = payload or {}
+	local success, err = pcall(function()
+		AnalyticsService:FireCustomEvent("Expedition7", eventName, eventPayload)
+	end)
+	if not success then
+		log.warn("Analytics fallback", eventName, err)
+		print(("[Analytics:%s] %s"):format(eventName, game:GetService("HttpService"):JSONEncode(eventPayload)))
+	end
+end
+
+function Analytics.Init(dep: any)
+	dependencies = dep
+	local remote = Remotes.WaitForEvent("Analytics")
+	remoteWrapper = ReliableRemote.fromRemote(remote, { rateLimitPerSecond = 20, inboundPerSecond = 12, tag = "Analytics" })
+	if remoteWrapper then
+		remoteWrapper:OnServerEvent(function(player: Player, payload: any)
+			if type(payload) == "table" then
+				payload.player = player.UserId
+				submit("ClientEvent", payload)
+			end
+		end)
+	end
+end
+
+function Analytics.Start()
+	-- no-op
+end
+
+function Analytics.Track(eventName: string, payload: { [string]: any }?)
+	submit(eventName, payload)
+end
+
+return Analytics
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="48">
+        <Properties>
+          <string name="Name">LiveOpsService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("LiveOps")
+
+local LiveOpsService = {}
+local dependencies: any
+
+local activeModifiers = {
+	daily = 1,
+	weekly = 1,
+}
+
+local function computeRotation()
+	local day = tonumber(os.date("!%j")) or 1
+	local week = tonumber(os.date("!%V")) or 1
+	return {
+		daily = day % 4 + 1,
+		weekly = week % 6 + 1,
+	}
+end
+
+function LiveOpsService.Init(dep: any)
+	dependencies = dep
+end
+
+function LiveOpsService.Start()
+	task.spawn(function()
+		while true do
+			activeModifiers = computeRotation()
+			log.info("LiveOps rotation", activeModifiers.daily, activeModifiers.weekly)
+			task.wait(3600)
+		end
+	end)
+end
+
+function LiveOpsService.GetModifiers()
+	return activeModifiers
+end
+
+return LiveOpsService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="49">
+        <Properties>
+          <string name="Name">SaveService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Promise = require(ReplicatedStorage.Modules.Utils.Promise)
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local log = Logger.forTag("SaveService")
+
+local SaveService = {}
+local dependencies: any
+
+local PROFILE_VERSION = "v3"
+
+local DEFAULT_PROFILE = {
+	v = PROFILE_VERSION,
+	softCurrency = 0,
+	hardCurrency = 0,
+	stats = {
+		MissionsCompleted = 0,
+		Deaths = 0,
+	},
+	inventory = {},
+	settings = {},
+	flags = {},
+}
+
+local store = DataStoreService:GetDataStore("ExpeditionProfiles", PROFILE_VERSION)
+local memoryCache: { [number]: any } = {}
+local offlineMode = false
+
+local function deepCopy(dict)
+	local copy = {}
+	for key, value in pairs(dict) do
+		if type(value) == "table" then
+			copy[key] = deepCopy(value)
+		else
+			copy[key] = value
+		end
+	end
+	return copy
+end
+
+local function migrate(profile)
+	if not profile then
+		return deepCopy(DEFAULT_PROFILE)
+	end
+	if profile.v ~= PROFILE_VERSION then
+		profile.v = PROFILE_VERSION
+		profile.stats = profile.stats or {}
+		profile.inventory = profile.inventory or {}
+		profile.settings = profile.settings or {}
+		profile.flags = profile.flags or {}
+	end
+	return profile
+end
+
+function SaveService.Init(dep: any)
+	dependencies = dep
+end
+
+function SaveService.Start()
+	-- no-op
+end
+
+local function fetchProfile(userId: number)
+	local attempts = 3
+	while attempts > 0 do
+		attempts -= 1
+		local success, result = pcall(function()
+			return store:GetAsync(tostring(userId))
+		end)
+		if success then
+			return migrate(result)
+		end
+		log.warn("GetAsync failed", result)
+		task.wait(2 ^ (2 - attempts))
+	end
+	return nil
+end
+
+function SaveService.LoadProfile(player: Player): Promise<any>
+	return Promise.new(function(resolve, reject)
+		if offlineMode then
+			local fallback = deepCopy(DEFAULT_PROFILE)
+			fallback.flags.Offline = true
+			memoryCache[player.UserId] = fallback
+			player:SetAttribute("OfflineMode", true)
+			resolve(fallback)
+			return
+		end
+		local profile = fetchProfile(player.UserId)
+		if not profile then
+			offlineMode = true
+			player:SetAttribute("OfflineMode", true)
+			local fallback = deepCopy(DEFAULT_PROFILE)
+			fallback.flags.Offline = true
+			memoryCache[player.UserId] = fallback
+			resolve(fallback)
+			return
+		end
+		memoryCache[player.UserId] = profile
+		resolve(profile)
+	end)
+end
+
+function SaveService.GetProfile(player: Player)
+	return memoryCache[player.UserId]
+end
+
+local function trySave(userId: number, profile: any)
+	if offlineMode then
+		return
+	end
+	local success, err = pcall(function()
+		store:SetAsync(tostring(userId), profile)
+	end)
+	if not success then
+		log.warn("SetAsync failed", err)
+	end
+end
+
+function SaveService.SaveProfile(player: Player)
+	local profile = memoryCache[player.UserId]
+	if profile then
+		trySave(player.UserId, profile)
+	end
+end
+
+function SaveService.ReleaseProfile(player: Player)
+	SaveService.SaveProfile(player)
+	memoryCache[player.UserId] = nil
+end
+
+function SaveService.IncrementStat(player: Player, stat: string, amount: number)
+	local profile = memoryCache[player.UserId]
+	if profile then
+		profile.stats[stat] = (profile.stats[stat] or 0) + amount
+	end
+end
+
+function SaveService.AddInventory(player: Player, item: string, amount: number)
+	local profile = memoryCache[player.UserId]
+	if profile then
+		profile.inventory[item] = (profile.inventory[item] or 0) + amount
+	end
+end
+
+function SaveService.UpdateSetting(player: Player, key: string, value: any)
+	local profile = memoryCache[player.UserId]
+	if profile then
+		profile.settings[key] = value
+	end
+end
+
+return SaveService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="50">
+        <Properties>
+          <string name="Name">SettingsService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local SettingsService = {}
+local dependencies: any
+local log = Logger.forTag("SettingsService")
+
+local playerSettings: { [number]: { [string]: any } } = {}
+
+local DEFAULT_SETTINGS = {
+	brightness = 0.5,
+	sensitivity = 0.4,
+	controllerSensitivity = 0.4,
+	daltonMode = "Off",
+	musicVolume = 0.6,
+	fxVolume = 0.8,
+	showHints = true,
+	haptics = true,
+	keybinds = {
+		ActionInteract = Enum.KeyCode.E,
+		ActionPing = Enum.KeyCode.Q,
+		ActionSprint = Enum.KeyCode.LeftShift,
+		ActionFlashlight = Enum.KeyCode.F,
+	},
+	qualityProfile = "Auto",
+	photosensitive = false,
+	seizureSafe = false,
+}
+
+local function deepCopy(tbl)
+	local result = {}
+	for key, value in pairs(tbl) do
+		if type(value) == "table" then
+			result[key] = deepCopy(value)
+		else
+			result[key] = value
+		end
+	end
+	return result
+end
+
+local function syncAttributes(player: Player, settings: any)
+	player:SetAttribute("QualityProfile", settings.qualityProfile)
+	player:SetAttribute("Photosensitive", settings.photosensitive)
+	player:SetAttribute("SeizureSafe", settings.seizureSafe)
+	player:SetAttribute("AccessibilityScale", settings.photosensitive and 1.2 or 1)
+end
+
+local function ensureSettings(player: Player)
+	local profile = dependencies.Services.SaveService.GetProfile(player)
+	local settings = profile and profile.settings.Client or nil
+	if not settings then
+		settings = deepCopy(DEFAULT_SETTINGS)
+		if profile then
+			profile.settings.Client = settings
+		end
+	end
+	playerSettings[player.UserId] = settings
+	syncAttributes(player, settings)
+	return settings
+end
+
+function SettingsService.Init(dep: any)
+	dependencies = dep
+end
+
+function SettingsService.Start()
+	local remote = Remotes.WaitForFunction("Settings")
+	remote.OnServerInvoke = function(player: Player, request: any)
+		if type(request) ~= "table" then
+			return false
+		end
+		if request.type == "Get" then
+			return deepCopy(ensureSettings(player))
+		elseif request.type == "Set" then
+			local current = ensureSettings(player)
+			for key, value in pairs(request.settings or {}) do
+				if type(current[key]) == "table" and type(value) == "table" then
+					for subKey, subValue in pairs(value) do
+						current[key][subKey] = subValue
+					end
+				else
+					current[key] = value
+				end
+			end
+			dependencies.Services.SaveService.UpdateSetting(player, "Client", current)
+			syncAttributes(player, current)
+			return true
+		end
+		return false
+	end
+
+	Players.PlayerAdded:Connect(function(player)
+		local profile = dependencies.Services.SaveService.GetProfile(player)
+		if profile then
+			ensureSettings(player)
+		else
+			dependencies.Services.SaveService.LoadProfile(player):Then(function()
+				ensureSettings(player)
+			end)
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		playerSettings[player.UserId] = nil
+	end)
+end
+
+function SettingsService.SyncPlayer(player: Player)
+	local settings = ensureSettings(player)
+	syncAttributes(player, settings)
+end
+
+return SettingsService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="51">
+        <Properties>
+          <string name="Name">StoreService</string>
+          <string name="Source"><![CDATA[--!strict
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Logger = require(ReplicatedStorage.Modules.Utils.Logger)
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local StoreService = {}
+local dependencies: any
+local log = Logger.forTag("StoreService")
+
+function StoreService.Init(dep: any)
+	dependencies = dep
+end
+
+function StoreService.Start()
+	local remote = Remotes.WaitForFunction("Store")
+	remote.OnServerInvoke = function(player: Player, request: any)
+		if type(request) ~= "table" then
+			return false, "BadRequest"
+		end
+		if request.type == "Purchase" then
+			local entry = dependencies.Config.Economy.Store[request.id]
+			if not entry then
+				return false, "UnknownItem"
+			end
+			local profile = dependencies.Services.SaveService.GetProfile(player)
+			if not profile then
+				return false, "ProfileNotLoaded"
+			end
+			if entry.price.currency == "Soft" then
+				if profile.softCurrency < entry.price.amount then
+					return false, "Insufficient"
+				end
+				profile.softCurrency -= entry.price.amount
+				dependencies.Services.SaveService.AddInventory(player, entry.id, 1)
+				dependencies.Services.Analytics.Track("StorePurchase", { player = player.UserId, item = entry.id, currency = "Soft" })
+				return true
+			elseif entry.price.currency == "Hard" then
+				MarketplaceService:PromptProductPurchase(player, entry.price.amount)
+				dependencies.Services.Analytics.Track("StorePurchase", { player = player.UserId, item = entry.id, currency = "Hard", prompted = true })
+				return true
+			end
+		elseif request.type == "CurrencyExchange" then
+			local profile = dependencies.Services.SaveService.GetProfile(player)
+			if profile and profile.hardCurrency >= request.hard then
+				profile.hardCurrency -= request.hard
+				profile.softCurrency += request.hard * 100
+				dependencies.Services.Analytics.Track("CurrencyExchange", { player = player.UserId, hard = request.hard })
+				return true
+			end
+			return false, "Insufficient"
+		end
+		return false, "UnknownRequest"
+	end
+
+	MarketplaceService.ProcessReceipt = function(receipt)
+		local player = Players:GetPlayerByUserId(receipt.PlayerId)
+		if not player then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local profile = dependencies.Services.SaveService.GetProfile(player)
+		if not profile then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		profile.hardCurrency += receipt.CurrencySpent or 0
+		dependencies.Services.Analytics.Track("StoreReceipt", { player = receipt.PlayerId, receipt = receipt.PurchaseId })
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+end
+
+return StoreService
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="SoundService" referent="52">
+    <Properties>
+      <string name="Name">SoundService</string>
+    </Properties>
+  </Item>
+  <Item class="StarterGui" referent="53">
+    <Properties>
+      <string name="Name">StarterGui</string>
+    </Properties>
+  </Item>
+  <Item class="StarterPlayer" referent="54">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterCharacterScripts" referent="55">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="56">
+        <Properties>
+          <string name="Name">CharacterFX</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local localPlayer = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local baseFov = camera.FieldOfView
+local shakeTime = 0
+local lastOffset = Vector3.zero
+
+RunService.RenderStepped:Connect(function(dt)
+	local temp = localPlayer:GetAttribute("BodyTemp") or 70
+	local modifier = 0
+	if temp < 45 then
+		modifier = (45 - temp) / 45
+	end
+	camera.FieldOfView = baseFov - modifier * 8
+	shakeTime += dt * (1 + modifier * 4)
+	local offset = Vector3.new(math.sin(shakeTime) * modifier * 0.2, math.cos(shakeTime * 0.8) * modifier * 0.15, 0)
+	local delta = offset - lastOffset
+	camera.CFrame = camera.CFrame * CFrame.new(delta)
+	lastOffset = offset
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StarterPlayerScripts" referent="57">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="58">
+        <Properties>
+          <string name="Name">HUD</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Theme = require(ReplicatedStorage.Modules.UI.Theme)
+local SafeArea = require(ReplicatedStorage.Modules.UI.SafeArea)
+local Localization = require(ReplicatedStorage.Modules.UI.LocalizationClient)
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "MainHUD"
+screenGui.IgnoreGuiInset = true
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local safeFrame = SafeArea.apply(screenGui)
+
+local function createBar(name: string, position: UDim2, color: Color3): (Frame, Frame, TextLabel)
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.BackgroundColor3 = Theme.BackgroundColor
+	frame.BackgroundTransparency = 0.2
+	frame.BorderSizePixel = 0
+	frame.Size = UDim2.new(0.25, 0, 0.045, 0)
+	frame.Position = position
+	frame.Parent = safeFrame
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BorderSizePixel = 0
+	fill.BackgroundColor3 = color
+	fill.Size = UDim2.new(0.5, 0, 1, 0)
+	fill.Parent = frame
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Size = UDim2.new(1, -8, 1, 0)
+	label.Position = UDim2.new(0, 4, 0, 0)
+	label.Font = Theme.Font
+	label.TextColor3 = Theme.TextColor
+	label.TextScaled = true
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	return frame, fill, label
+end
+
+local tempBar, tempFill, tempLabel = createBar("BodyTemperature", UDim2.new(0.05, 0, 0.9, 0), Theme.PrimaryColor)
+local noiseBar, noiseFill, noiseLabel = createBar("Noise", UDim2.new(0.05, 0, 0.84, 0), Theme.WarningColor)
+noiseLabel.Text = ""
+
+local stormWarning = Instance.new("TextLabel")
+stormWarning.Name = "StormWarning"
+stormWarning.Size = UDim2.new(0.5, 0, 0.06, 0)
+stormWarning.Position = UDim2.new(0.25, 0, 0.05, 0)
+stormWarning.BackgroundColor3 = Theme.CriticalColor
+stormWarning.BackgroundTransparency = 0.2
+stormWarning.BorderSizePixel = 0
+stormWarning.TextColor3 = Color3.new(1, 1, 1)
+stormWarning.Font = Theme.Font
+stormWarning.TextScaled = true
+stormWarning.Visible = false
+stormWarning.Parent = safeFrame
+
+local missionPanel = Instance.new("Frame")
+missionPanel.Name = "MissionPanel"
+missionPanel.Size = UDim2.new(0.28, 0, 0.22, 0)
+missionPanel.Position = UDim2.new(0.67, 0, 0.06, 0)
+missionPanel.BackgroundColor3 = Theme.BackgroundColor
+missionPanel.BackgroundTransparency = 0.2
+missionPanel.BorderSizePixel = 0
+missionPanel.Parent = safeFrame
+
+local missionTitle = Instance.new("TextLabel")
+missionTitle.Name = "MissionTitle"
+missionTitle.BackgroundTransparency = 1
+missionTitle.Font = Theme.Font
+missionTitle.TextColor3 = Theme.TextColor
+missionTitle.TextScaled = true
+missionTitle.TextXAlignment = Enum.TextXAlignment.Left
+missionTitle.Size = UDim2.new(1, -16, 0, 32)
+missionTitle.Position = UDim2.new(0, 8, 0, 8)
+missionTitle.Parent = missionPanel
+
+local missionGoals = Instance.new("TextLabel")
+missionGoals.Name = "MissionGoals"
+missionGoals.BackgroundTransparency = 1
+missionGoals.Font = Theme.FontLight
+missionGoals.TextColor3 = Theme.SubTextColor
+missionGoals.TextWrapped = true
+missionGoals.TextXAlignment = Enum.TextXAlignment.Left
+missionGoals.TextYAlignment = Enum.TextYAlignment.Top
+missionGoals.Size = UDim2.new(1, -16, 1, -48)
+missionGoals.Position = UDim2.new(0, 8, 0, 40)
+missionGoals.Text = ""
+missionGoals.Parent = missionPanel
+
+local function localize()
+	tempLabel.Text = Localization.Translate("UI.BodyTemp")
+	stormWarning.Text = Localization.Translate("UI.StormWarning")
+end
+
+Localization.OnLocaleChanged(localize)
+localize()
+
+local heatRemote = Remotes.WaitForEvent("Heat")
+heatRemote.OnClientEvent:Connect(function(payload)
+	local bodyTemp = payload.bodyTemp or 0
+	local ratio = math.clamp(bodyTemp / 100, 0, 1)
+	tempFill:TweenSize(UDim2.new(ratio, 0, 1, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
+	tempLabel.Text = ("%s (%d%%)"):format(Localization.Translate("UI.BodyTemp"), math.floor(bodyTemp))
+	if payload.status == "Freezing" or payload.status == "Hypothermic" then
+		tempFill.BackgroundColor3 = Theme.CriticalColor
+	else
+		tempFill.BackgroundColor3 = Theme.PrimaryColor
+	end
+end)
+
+local noiseRemote = Remotes.WaitForEvent("Noise")
+noiseRemote.OnClientEvent:Connect(function(payload)
+	local loudness = payload.loudness or 0
+	local ratio = math.clamp(loudness / 100, 0, 1)
+	noiseFill:TweenSize(UDim2.new(ratio, 0, 1, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
+end)
+
+local missionRemote = Remotes.WaitForEvent("Mission")
+missionRemote.OnClientEvent:Connect(function(payload)
+	if payload.type == "MissionStart" then
+		missionTitle.Text = payload.title
+		local text = ""
+		for _, goal in ipairs(payload.goals) do
+			text ..= ("○ %s\n"):format(goal)
+		end
+		missionGoals.Text = text
+	elseif payload.type == "MissionGoal" then
+		local lines = missionGoals.Text:split("\n")
+		for index, goalText in ipairs(lines) do
+			if goalText:find("○") and index == payload.index then
+				lines[index] = goalText:gsub("○", "●")
+			end
+		end
+		missionGoals.Text = table.concat(lines, "\n")
+	elseif payload.type == "MissionCheckpoint" then
+		stormWarning.Text = ("Checkpoint %d reached"):format(payload.checkpoint or 0)
+		stormWarning.Visible = true
+		TweenService:Create(stormWarning, TweenInfo.new(0.3), { TextTransparency = 0 }):Play()
+		task.delay(1.5, function()
+			TweenService:Create(stormWarning, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
+			task.delay(0.3, function()
+				stormWarning.Visible = false
+				stormWarning.TextTransparency = 0
+				stormWarning.Text = Localization.Translate("UI.StormWarning")
+			end)
+		end)
+	elseif payload.type == "MissionComplete" then
+		stormWarning.Text = "Mission Complete!"
+		stormWarning.Visible = true
+	elseif payload.type == "MissionFailed" then
+		stormWarning.Text = ("Mission failed: %s"):format(payload.reason or "Unknown")
+		stormWarning.Visible = true
+	elseif payload.type == "DirectorPhase" then
+		stormWarning.Text = ("Phase: %s"):format(payload.phase or "?")
+		stormWarning.Visible = true
+		task.delay(1.2, function()
+			stormWarning.Visible = false
+			stormWarning.Text = Localization.Translate("UI.StormWarning")
+		end)
+	end
+end)
+
+local stormRemote = Remotes.WaitForEvent("StormFX")
+stormRemote.OnClientEvent:Connect(function(payload)
+	if payload.active then
+		stormWarning.Text = payload.phase == "Grace" and Localization.Translate("UI.OutOfBounds") or "STORM DAMAGE"
+		stormWarning.Visible = true
+	else
+		stormWarning.Visible = false
+		stormWarning.Text = Localization.Translate("UI.StormWarning")
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	local scale = localPlayer:GetAttribute("AccessibilityScale") or 1
+	tempLabel.TextScaled = scale > 1
+	tempLabel.TextSize = math.floor(18 * scale)
+	noiseLabel.TextSize = math.floor(18 * scale)
+	stormWarning.TextSize = math.floor(24 * scale)
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="59">
+        <Properties>
+          <string name="Name">InputBinder</string>
+          <string name="Source"><![CDATA[--!strict
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local localPlayer = Players.LocalPlayer
+local settingsRemote = Remotes.WaitForFunction("Settings")
+local quickChatRemote = Remotes.WaitForEvent("QuickChat")
+
+local bindings: { [string]: { Enum.KeyCode | Enum.UserInputType } } = {}
+
+local function bind(actionName: string, inputs: { Enum.KeyCode | Enum.UserInputType }, handler: (string, Enum.UserInputState, InputObject) -> Enum.ContextActionResult)
+	if bindings[actionName] then
+		ContextActionService:UnbindAction(actionName)
+	end
+	ContextActionService:BindAction(actionName, handler, false, table.unpack(inputs))
+	bindings[actionName] = inputs
+end
+
+local function handlePing(_: string, state: Enum.UserInputState)
+	if state == Enum.UserInputState.Begin then
+		quickChatRemote:FireServer({ type = "Ping" })
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function handleInteract(_: string, state: Enum.UserInputState)
+	if state == Enum.UserInputState.Begin then
+		quickChatRemote:FireServer({ type = "Interact" })
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function handleFlashlight(_: string, state: Enum.UserInputState)
+	if state == Enum.UserInputState.Begin then
+		quickChatRemote:FireServer({ type = "FlashlightToggle" })
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function handleSprint(_: string, state: Enum.UserInputState)
+	if state == Enum.UserInputState.Begin then
+		localPlayer:SetAttribute("Sprinting", true)
+	elseif state == Enum.UserInputState.End then
+		localPlayer:SetAttribute("Sprinting", false)
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function applyBindings()
+	local settings = settingsRemote:InvokeServer({ type = "Get" })
+	local keybinds = settings.keybinds
+	bind("ActionPing", { keybinds.ActionPing, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonLB }, handlePing)
+	bind("ActionFlashlight", { keybinds.ActionFlashlight, Enum.KeyCode.ButtonR1, Enum.KeyCode.ButtonRB }, handleFlashlight)
+	bind("ActionInteract", { keybinds.ActionInteract, Enum.KeyCode.ButtonA }, handleInteract)
+	bind("ActionSprint", { keybinds.ActionSprint, Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonLT }, handleSprint)
+end
+
+applyBindings()
+
+localPlayer:GetAttributeChangedSignal("SettingsUpdated"):Connect(function()
+	applyBindings()
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="60">
+        <Properties>
+          <string name="Name">Menu</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Localization = require(ReplicatedStorage.Modules.UI.LocalizationClient)
+
+local localPlayer = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MainMenu"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 5
+gui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local background = Instance.new("Frame")
+background.Name = "Background"
+background.Size = UDim2.new(1, 0, 1, 0)
+background.BackgroundColor3 = Color3.fromRGB(13, 18, 28)
+background.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.Size = UDim2.new(0.6, 0, 0.1, 0)
+title.Position = UDim2.new(0.2, 0, 0.22, 0)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBlack
+title.TextColor3 = Color3.new(1, 1, 1)
+title.TextScaled = true
+title.Text = "Экспедиция №7"
+title.Parent = background
+
+local playButton = Instance.new("TextButton")
+playButton.Name = "Play"
+playButton.Size = UDim2.new(0.2, 0, 0.08, 0)
+playButton.Position = UDim2.new(0.4, 0, 0.45, 0)
+playButton.BackgroundColor3 = Color3.fromRGB(73, 146, 191)
+playButton.TextColor3 = Color3.new(1, 1, 1)
+playButton.Font = Enum.Font.GothamBold
+playButton.TextScaled = true
+playButton.Text = Localization.Translate("Buttons.Play")
+playButton.Parent = background
+
+local warning = Instance.new("TextLabel")
+warning.Name = "Warning"
+warning.Size = UDim2.new(0.6, 0, 0.05, 0)
+warning.Position = UDim2.new(0.2, 0, 0.55, 0)
+warning.BackgroundTransparency = 1
+warning.Font = Enum.Font.Gotham
+warning.TextScaled = true
+warning.TextColor3 = Color3.fromRGB(255, 163, 102)
+warning.Text = Localization.Translate("Warnings.Photosensitive")
+warning.Parent = background
+
+local function hideMenu()
+	TweenService:Create(background, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+	task.delay(0.4, function()
+		gui.Enabled = false
+	end)
+end
+
+playButton.MouseButton1Click:Connect(function()
+	hideMenu()
+end)
+
+GuiService.MenuOpened:Connect(function()
+	gui.Enabled = true
+	background.BackgroundTransparency = 0
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="61">
+        <Properties>
+          <string name="Name">QuickChat</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Remotes = require(ReplicatedStorage.Remotes)
+local Localization = require(ReplicatedStorage.Modules.UI.LocalizationClient)
+
+local localPlayer = Players.LocalPlayer
+local quickChatRemote = Remotes.WaitForEvent("QuickChat")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "QuickChat"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local radial = Instance.new("Frame")
+radial.Name = "RadialMenu"
+radial.AnchorPoint = Vector2.new(0.5, 0.5)
+radial.Position = UDim2.new(0.5, 0, 0.5, 0)
+radial.Size = UDim2.new(0.3, 0, 0.3, 0)
+radial.BackgroundColor3 = Color3.fromRGB(18, 28, 36)
+radial.BackgroundTransparency = 0.2
+radial.Visible = false
+radial.Parent = gui
+
+local options = {
+	"QuickChat.GoingToGenerator",
+	"QuickChat.MonsterHere",
+	"QuickChat.NeedCan",
+	"QuickChat.ReturnZone",
+	"QuickChat.TakeHeat",
+	"QuickChat.CoverMe",
+}
+
+local buttons = {}
+
+local function createButtons()
+	for _, button in ipairs(buttons) do
+		button:Destroy()
+	end
+	table.clear(buttons)
+	for index, key in ipairs(options) do
+		local button = Instance.new("TextButton")
+		button.Name = ("Option%d"):format(index)
+		button.Size = UDim2.new(0.45, 0, 0.25, 0)
+		button.Position = UDim2.new((index - 1) % 2 == 0 and 0.05 or 0.5, 0, 0.05 + math.floor((index - 1) / 2) * 0.3, 0)
+		button.BackgroundColor3 = Color3.fromRGB(44, 64, 82)
+		button.BackgroundTransparency = 0.1
+		button.TextColor3 = Color3.new(1, 1, 1)
+		button.TextScaled = true
+		button.Font = Enum.Font.GothamBold
+		button.Text = Localization.Translate(key)
+		button.Parent = radial
+		button.MouseButton1Click:Connect(function()
+			quickChatRemote:FireServer({ type = "QuickPhrase", key = key })
+			radial.Visible = false
+		end)
+		table.insert(buttons, button)
+	end
+end
+
+Localization.OnLocaleChanged(createButtons)
+createButtons()
+
+local open = false
+
+local function toggleMenu(value: boolean)
+	open = value
+	radial.Visible = value
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.T or input.KeyCode == Enum.KeyCode.ButtonX then
+		toggleMenu(true)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.T or input.KeyCode == Enum.KeyCode.ButtonX then
+		toggleMenu(false)
+	end
+end)
+
+quickChatRemote.OnClientEvent:Connect(function(payload)
+	if payload.type == "VoiceHint" then
+		local hint = Instance.new("TextLabel")
+		hint.BackgroundTransparency = 0.2
+		hint.BackgroundColor3 = Color3.fromRGB(32, 46, 58)
+		hint.TextColor3 = Color3.new(1, 1, 1)
+		hint.Font = Enum.Font.GothamBold
+		hint.TextScaled = true
+		hint.Size = UDim2.new(0.5, 0, 0.06, 0)
+		hint.Position = UDim2.new(0.25, 0, 0.15, 0)
+		hint.Text = Localization.Translate(payload.messageKey)
+		hint.Parent = gui
+		task.delay(2.5, function()
+			hint:Destroy()
+		end)
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="62">
+        <Properties>
+          <string name="Name">Settings</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Theme = require(ReplicatedStorage.Modules.UI.Theme)
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local localPlayer = Players.LocalPlayer
+local settingsRemote = Remotes.WaitForFunction("Settings")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Settings"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 9
+gui.Enabled = false
+gui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.Name = "Panel"
+panel.Size = UDim2.new(0.4, 0, 0.6, 0)
+panel.Position = UDim2.new(0.3, 0, 0.2, 0)
+panel.BackgroundColor3 = Theme.BackgroundColor
+panel.BackgroundTransparency = 0.1
+panel.BorderSizePixel = 0
+panel.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Font = Theme.Font
+title.TextColor3 = Theme.TextColor
+title.TextScaled = true
+title.Text = "Settings"
+title.Parent = panel
+
+local brightnessBox = Instance.new("TextBox")
+brightnessBox.Name = "Brightness"
+brightnessBox.Size = UDim2.new(1, -20, 0, 32)
+brightnessBox.Position = UDim2.new(0, 10, 0, 60)
+brightnessBox.BackgroundColor3 = Theme.SubTextColor
+brightnessBox.BackgroundTransparency = 0.2
+brightnessBox.TextColor3 = Theme.TextColor
+brightnessBox.Font = Theme.FontLight
+brightnessBox.TextScaled = true
+brightnessBox.Parent = panel
+
+local sensitivityBox = Instance.new("TextBox")
+sensitivityBox.Name = "Sensitivity"
+sensitivityBox.Size = UDim2.new(1, -20, 0, 32)
+sensitivityBox.Position = UDim2.new(0, 10, 0, 110)
+sensitivityBox.BackgroundColor3 = Theme.SubTextColor
+sensitivityBox.BackgroundTransparency = 0.2
+sensitivityBox.TextColor3 = Theme.TextColor
+sensitivityBox.Font = Theme.FontLight
+sensitivityBox.TextScaled = true
+sensitivityBox.Parent = panel
+
+local rebindButton = Instance.new("TextButton")
+rebindButton.Name = "RebindInteract"
+rebindButton.Size = UDim2.new(1, -20, 0, 32)
+rebindButton.Position = UDim2.new(0, 10, 0, 160)
+rebindButton.BackgroundColor3 = Theme.PrimaryColor
+rebindButton.TextColor3 = Color3.new(1, 1, 1)
+rebindButton.Font = Theme.Font
+rebindButton.TextScaled = true
+rebindButton.Text = "Rebind Interact"
+rebindButton.Parent = panel
+
+local applyButton = Instance.new("TextButton")
+applyButton.Name = "Apply"
+applyButton.Size = UDim2.new(0.4, 0, 0, 36)
+applyButton.Position = UDim2.new(0.3, 0, 1, -50)
+applyButton.BackgroundColor3 = Theme.AccentColor
+applyButton.TextColor3 = Color3.new(0, 0, 0)
+applyButton.Font = Theme.Font
+applyButton.TextScaled = true
+applyButton.Text = "Apply"
+applyButton.Parent = panel
+
+local awaitingRebind = false
+
+local function refreshSettings()
+	local settings = settingsRemote:InvokeServer({ type = "Get" })
+	brightnessBox.Text = ("Brightness: %.2f"):format(settings.brightness or 0.5)
+	sensitivityBox.Text = ("Sensitivity: %.2f"):format(settings.sensitivity or 0.4)
+	rebindButton.Text = ("Interact: %s"):format((settings.keybinds.ActionInteract :: Enum.KeyCode).Name)
+end
+
+refreshSettings()
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if awaitingRebind then
+		awaitingRebind = false
+		local settings = settingsRemote:InvokeServer({ type = "Get" })
+		settings.keybinds.ActionInteract = input.KeyCode
+		settingsRemote:InvokeServer({ type = "Set", settings = settings })
+		rebindButton.Text = ("Interact: %s"):format(input.KeyCode.Name)
+		localPlayer:SetAttribute("SettingsUpdated", os.clock())
+		return
+	end
+
+	if processed then
+		return
+	end
+
+	if input.KeyCode == Enum.KeyCode.F1 then
+		gui.Enabled = not gui.Enabled
+		if gui.Enabled then
+			refreshSettings()
+		end
+	end
+end)
+
+rebindButton.MouseButton1Click:Connect(function()
+	awaitingRebind = true
+	rebindButton.Text = "Press a key..."
+end)
+
+applyButton.MouseButton1Click:Connect(function()
+	local brightness = tonumber(brightnessBox.Text:match("([%d%.]+)")) or 0.5
+	local sensitivity = tonumber(sensitivityBox.Text:match("([%d%.]+)")) or 0.4
+	local settings = settingsRemote:InvokeServer({ type = "Get" })
+	settings.brightness = brightness
+	settings.sensitivity = sensitivity
+	settingsRemote:InvokeServer({ type = "Set", settings = settings })
+	localPlayer:SetAttribute("SettingsUpdated", os.clock())
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="63">
+        <Properties>
+          <string name="Name">StormFX</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local HapticService = game:GetService("HapticService")
+
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local localPlayer = Players.LocalPlayer
+local stormRemote = Remotes.WaitForEvent("StormFX")
+
+local blur = Lighting:FindFirstChildOfClass("BlurEffect") or Instance.new("BlurEffect", Lighting)
+local colorCorrection = Lighting:FindFirstChildOfClass("ColorCorrectionEffect") or Instance.new("ColorCorrectionEffect", Lighting)
+
+local snowGui = Instance.new("ScreenGui")
+snowGui.Name = "StormSnow"
+snowGui.IgnoreGuiInset = true
+snowGui.ResetOnSpawn = false
+snowGui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local snow = Instance.new("ImageLabel")
+snow.Name = "SnowOverlay"
+snow.BackgroundTransparency = 1
+snow.Image = "rbxassetid://8158343938"
+snow.ImageTransparency = 1
+snow.Size = UDim2.new(1, 0, 1, 0)
+snow.Parent = snowGui
+
+local windSound = SoundService:FindFirstChild("StormWind") :: Sound?
+
+local function tweenProperty(instance: Instance, properties: { [string]: any }, duration: number)
+	local tween = TweenService:Create(instance, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+	tween:Play()
+	return tween
+end
+
+local function setEffect(active: boolean, phase: string?, params: any)
+	if not active then
+		tweenProperty(blur, { Size = 0 }, 0.3)
+		tweenProperty(colorCorrection, { Contrast = 0, Saturation = 0 }, 0.3)
+		tweenProperty(snow, { ImageTransparency = 1 }, 0.3)
+		if windSound then
+			windSound.Volume = 0.2
+			if windSound.IsPlaying then
+				windSound:Stop()
+			end
+		end
+		pcall(function()
+			HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, 0)
+		end)
+		return
+	end
+
+	if not params then
+		return
+	end
+
+	local vignette = params.fx and params.fx.vignette or 0.4
+	local blurSize = params.fx and params.fx.blur or 12
+	local snowTransparency = params.fx and params.fx.snowRate and math.clamp(1 - params.fx.snowRate, 0.1, 1) or 0.4
+
+	if phase == "Damage" then
+		blurSize += 4
+		vignette += 0.15
+		snowTransparency = math.max(0.2, snowTransparency - 0.2)
+	end
+
+	tweenProperty(blur, { Size = blurSize }, 0.4)
+	tweenProperty(colorCorrection, { Contrast = -0.2, Saturation = -0.25 }, 0.4)
+	tweenProperty(snow, { ImageTransparency = snowTransparency }, 0.4)
+
+	if windSound then
+		windSound.Volume = phase == "Damage" and 0.7 or 0.5
+		if not windSound.IsPlaying then
+			windSound:Play()
+		end
+	end
+
+	pcall(function()
+		HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, phase == "Damage" and 1 or 0.4)
+	end)
+end
+
+stormRemote.OnClientEvent:Connect(function(payload)
+	setEffect(payload.active, payload.phase, payload.params)
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="64">
+        <Properties>
+          <string name="Name">Tutorial</string>
+          <string name="Source"><![CDATA[--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Localization = require(ReplicatedStorage.Modules.UI.LocalizationClient)
+local Remotes = require(ReplicatedStorage.Remotes)
+
+local localPlayer = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Tutorial"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local label = Instance.new("TextLabel")
+label.Name = "Hint"
+label.AnchorPoint = Vector2.new(0.5, 0.5)
+label.Position = UDim2.new(0.5, 0, 0.8, 0)
+label.Size = UDim2.new(0.5, 0, 0.08, 0)
+label.BackgroundColor3 = Color3.fromRGB(24, 32, 42)
+label.BorderSizePixel = 0
+label.TextColor3 = Color3.new(1, 1, 1)
+label.Font = Enum.Font.GothamBold
+label.TextScaled = true
+label.Visible = false
+label.Parent = gui
+
+local hints = {
+	Localization.Translate("Hints.TutorialMove"),
+	Localization.Translate("Hints.PressToPing"),
+	Localization.Translate("Hints.LowTemp"),
+}
+
+local function showHint(text: string)
+	label.Text = text
+	label.Visible = true
+	label.TextTransparency = 1
+	TweenService:Create(label, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+	task.delay(4, function()
+		TweenService:Create(label, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
+		task.delay(0.4, function()
+			label.Visible = false
+		end)
+	end)
+end
+
+local missionRemote = Remotes.WaitForEvent("Mission")
+missionRemote.OnClientEvent:Connect(function(payload)
+	if payload.type == "MissionStart" and payload.mission == 0 then
+		for index, text in ipairs(hints) do
+			task.delay((index - 1) * 5, function()
+				showHint(text)
+			end)
+		end
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="65">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Folder" referent="66">
+      <Properties>
+        <string name="Name">Levels</string>
+      </Properties>
+      <Item class="Folder" referent="67">
+        <Properties>
+          <string name="Name">Act1</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="68">
+        <Properties>
+          <string name="Name">Act2</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="69">
+        <Properties>
+          <string name="Name">Act3</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="70">
+        <Properties>
+          <string name="Name">Final</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="71">
+      <Properties>
+        <string name="Name">NavBounds</string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="72">
+      <Properties>
+        <string name="Name">Levels</string>
+      </Properties>
+      <Item class="Folder" referent="73">
+        <Properties>
+          <string name="Name">Act1</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="74">
+        <Properties>
+          <string name="Name">Act2</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="75">
+        <Properties>
+          <string name="Name">Act3</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="76">
+        <Properties>
+          <string name="Name">Final</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="77">
+      <Properties>
+        <string name="Name">NavBounds</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
